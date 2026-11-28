@@ -186,6 +186,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "hide_knife_model", label = "Hide 3D knife model in left hand", initialValue = true },
 			{ widgetType = "checkbox", id = "no_late_update", label = "Disable controller late-update (weapon follows HMD fix?)", initialValue = true },
 			{ widgetType = "checkbox", id = "roomscale", label = "Roomscale movement (A/B test for weapon drift)", initialValue = true },
+			{ widgetType = "checkbox", id = "inv_shortcut", label = "Open the status screen with View / Back (turn off if it opens on its own)", initialValue = true },
 			{ widgetType = "checkbox", id = "l2_native_dodge", label = "Special button (RT; Classic: L2) = weapon alt attack (sword: forward stab, spear: stab then back off) toward where you look", initialValue = true },
 			{ widgetType = "checkbox", id = "rstick_turn", label = "Right stick = smooth turn left/right (off = right stick dodge below)", initialValue = true },
 			{ widgetType = "slider_float", id = "rstick_turn_speed", label = "Smooth turn speed (x game turn rate)", initialValue = 1.0, range = {0.2, 2.0} },
@@ -549,6 +550,7 @@ pcall(function()
 	local TOP = {
 		{ "=== Belt ===", { "belt_drop", "belt_fwd", "belt_side", "belt_body_yaw" } },
 		{ "=== Seated play ===", { "seated_play", "belt_drop_seated" } },
+		{ "=== Inventory ===", { "inv_shortcut" } },
 		{ "=== Healing items ===", { "heal_spot", "#Elbow heals (left and right)", "heal_er_fwd", "heal_er_out", "heal_er_up" } },
 		{ "=== Items shown in front of you ===", { "item_view_cm" } },
 		{ "=== Arm HUDs ===", { "#Left arm HUD (health etc., lower arm by the glove)", "arm_hud_lf_x", "arm_hud_lf_y", "arm_hud_lf_z", "arm_hud_lf_pitch", "arm_hud_lf_yaw", "arm_hud_lf_roll",
@@ -4932,7 +4934,7 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
 			if okA and extra ~= 0 then state.Gamepad.wButtons = state.Gamepad.wButtons | extra end
 			-- step 23: R3 -> Back/inventory fallback removed (Select/View opens the inventory; user 2026-11-14).
 			if state.Gamepad.wButtons & 0x0020 ~= 0 then
-				if not backHeld then backHeld = true; pcall(openInventory, "Back") end
+				if not backHeld then backHeld = true; if configui.getValue("inv_shortcut") ~= false then pcall(openInventory, "Back") end end
 				state.Gamepad.wButtons = state.Gamepad.wButtons & ~0x0020
 			else
 				backHeld = false
