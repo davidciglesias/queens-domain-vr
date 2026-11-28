@@ -1,6 +1,6 @@
 """Builds dist/QueensDomain-Win64-Shipping.zip, the UEVR profile import for a release.
 
-- Copies the mod scripts and data from the repo (skips *.pre-* backups, *.works, user_configuration.json).
+- Copies the mod scripts, data and UEVR settings files from the repo (skips *.pre-* backups, *.works, user_configuration.json).
 - Strips the developer bridge (the qd_exec handler) from the release copy only; the repo keeps it for tests.
 - Syntax-checks the stripped main script with Lua 5.4 (needs lupa in tools/pydeps).
 - Writes the zip with forward slashes, so every unzip tool reads it.
@@ -28,6 +28,8 @@ BRIDGE = re.compile(
     re.DOTALL,
 )
 EXCLUDE_DATA = {"user_configuration.json"}
+# UEVR settings the mod is tuned for (profile root).
+PROFILE_FILES = ("config.txt", "cameras.txt", "cvars_data.txt", "cvars_standard.txt")
 TOP_FILES = [os.path.join(ROOT, "README.md"), os.path.join(ROOT, "ATTRIBUTIONS.md"), os.path.join(ROOT, "LICENSE"),
              os.path.join(ROOT, "licenses", "uevrlib-MIT.txt")]
 
@@ -40,6 +42,8 @@ def collect():
     """Yields (archive_path, source_path_or_bytes) for every release file."""
     for path in TOP_FILES:
         yield os.path.relpath(path, ROOT).replace(os.sep, "/"), path
+    for name in PROFILE_FILES:
+        yield name, os.path.join(os.path.dirname(SCRIPTS), name)
     for base, arc in ((SCRIPTS, "scripts"), (DATA, "data")):
         for dirpath, _, files in os.walk(base):
             for f in files:

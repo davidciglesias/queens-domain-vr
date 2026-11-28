@@ -1,7 +1,7 @@
 # Queen's Domain VR
 
 An unofficial VR mod for Queen's Domain, running through [UEVR](https://github.com/praydog/UEVR).
-Version 0.1.1.
+Version 0.1.2.
 
 ## Features
 
@@ -16,18 +16,37 @@ Version 0.1.1.
 ## Requirements
 
 - Queen's Domain (Steam) and a working VR setup in SteamVR.
-- UEVR, installed separately.
+- [UEVR Nightly 01143](https://github.com/praydog/UEVR-nightly/releases/tag/nightly-01143-4ee5c6b6162dee2291fc75f9dfc57667f6d45a2d) (commit `4ee5c6b`, the tested build) or newer, installed separately. The 1.05 release is
+  too old: the mod fails at start with `attempt to index a nil value (global 'json')`.
 No native plugins are needed: the release is pure Lua.
 
 ## Install
 
-The release zip, `QueensDomain-Win64-Shipping.zip`, is a UEVR profile: the mod scripts, the bundled Lua libraries and their data.
+The release zip, `QueensDomain-Win64-Shipping.zip`, is a UEVR profile: UEVR settings, the mod scripts, the bundled Lua
+libraries and their data.
 
 1. Open UEVR's injector and click **Import Config**. Select `QueensDomain-Win64-Shipping.zip`. Leave it as a zip; do not extract it.
 2. Start SteamVR, launch the game, and inject with UEVR.
 
-Import adds files to the existing profile rather than replacing it. When upgrading, delete the old `scripts` folder first.
-Your saved panel values (`user_configuration.json`) are not in the zip, so they are kept.
+Import adds files to the existing profile and overwrites files of the same name, including UEVR's settings
+(`config.txt`). When upgrading, delete the old `scripts` folder first.
+Your saved panel values (`data/user_configuration.json`) are not in the zip, so they are kept. To get the new defaults,
+use the reset-all button in the mod's panel, or delete that file before starting the game.
+
+Motion controls and IK arms are on by default.
+
+### Steam Frame controllers
+
+UEVR has no default bindings for them. With the game running, open SteamVR Settings > Controllers > Manage Controller
+Bindings, edit the game's binding, and bind as clicks:
+
+| Button | UEVR action |
+|---|---|
+| Right Menu | System Button |
+| Left View | A Button Touch Left (opens the status screen) |
+| D-pad | DPad Up / Down / Left / Right |
+
+Save the binding. If a button stops working later, check it again.
 
 Building from source: the repository holds only the mod's own scripts; the libraries come from the zip.
 

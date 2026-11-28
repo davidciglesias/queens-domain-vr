@@ -112,42 +112,42 @@ local configDefinition = {
 				widgetType = "slider_int",
 				id = "loc_x",
 				label = "x",
-				initialValue = 0,
+				initialValue = 1,
 				range = {"-50", "50"}
 			},
 			{
 				widgetType = "slider_int",
 				id = "loc_y",
 				label = "y",
-				initialValue = 0,
+				initialValue = -12,
 				range = {"-50", "50"}
 			},
 			{
 				widgetType = "slider_int",
 				id = "loc_z",
 				label = "z",
-				initialValue = 0,
+				initialValue = -3,
 				range = {"-50", "50"}
 			},
 			{
 				widgetType = "slider_int",
 				id = "rot_yaw",
 				label = "yaw",
-				initialValue = 0,
+				initialValue = 207,
 				range = {"-180", "360"}
 			},
 			{
 				widgetType = "slider_int",
 				id = "rot_roll",
 				label = "roll",
-				initialValue = 0,
+				initialValue = 57,
 				range = {"-180", "360"}
 			},
 			{
 				widgetType = "slider_int",
 				id = "rot_pitch",
 				label = "pitch",
-				initialValue = 0,
+				initialValue = 3,
 				range = {"-180", "360"}
 			},
 			{
@@ -171,7 +171,7 @@ local configDefinition = {
 				widgetType = "slider_float",
 				id = "ui_y_offset",
 				label = "UI vertical offset (dialogue text; + raises)",
-				initialValue = 0.3,
+				initialValue = -0.637,
 				range = {-1.0, 1.0}
 			},
 			{
@@ -183,13 +183,13 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "aim_dot", label = "Knife aim: grey dot instead of laser", initialValue = true },
 			{ widgetType = "slider_float", id = "aim_dot_size", label = "Knife aim dot size", initialValue = 1.057, range = {0.2, 4.0} },
 			-- test 8
-			{ widgetType = "checkbox", id = "hide_knife_model", label = "Hide 3D knife model in left hand", initialValue = false },
+			{ widgetType = "checkbox", id = "hide_knife_model", label = "Hide 3D knife model in left hand", initialValue = true },
 			{ widgetType = "checkbox", id = "no_late_update", label = "Disable controller late-update (weapon follows HMD fix?)", initialValue = true },
-			{ widgetType = "checkbox", id = "roomscale", label = "Roomscale movement (A/B test for weapon drift)", initialValue = false },
+			{ widgetType = "checkbox", id = "roomscale", label = "Roomscale movement (A/B test for weapon drift)", initialValue = true },
 			{ widgetType = "checkbox", id = "l2_native_dodge", label = "Special button (RT; Classic: L2) = weapon alt attack (sword: forward stab, spear: stab then back off) toward where you look", initialValue = true },
 			{ widgetType = "checkbox", id = "rstick_turn", label = "Right stick = smooth turn left/right (off = right stick dodge below)", initialValue = true },
 			{ widgetType = "slider_float", id = "rstick_turn_speed", label = "Smooth turn speed (x game turn rate)", initialValue = 1.0, range = {0.2, 2.0} },
-			{ widgetType = "checkbox", id = "rstick_dodge", label = "Right stick = directional dodge (only when smooth turn is off)", initialValue = true },
+			{ widgetType = "checkbox", id = "rstick_dodge", label = "Right stick = directional dodge (only when smooth turn is off)", initialValue = false },
 			-- test 16
 			{ widgetType = "checkbox", id = "l2_stab_gesture", label = "Special attack = hold the special button (RT; Classic: L2) + stab with the right hand (needs Motion Controls Melee; off = the button alone)", initialValue = true },
 			{ widgetType = "slider_float", id = "stab_outward", label = "Stab detection: min share of hand motion away from head (0 = off; rejected real pokes)", initialValue = 0.0, range = {0.0, 0.95} },
@@ -215,9 +215,9 @@ local configDefinition = {
 			{ widgetType = "combo", id = "status_fx_mode", label = "Status effect style", selections = {"Edge glow + icon badge on the left arm HUD", "Edge glow only",
 				"Icon badge only", "Edge glow + colour tint + icon badge"}, initialValue = 1, width = 330 },
 			{ widgetType = "checkbox", id = "status_acc_icons", label = "Equipped accessories: under the right forearm, shown when you turn it to look", initialValue = true },
-			{ widgetType = "slider_float", id = "acc_nudge_out", label = "Accessories: out from the arm (cm)", initialValue = 0.0, range = {-10.0, 10.0} }, -- step 128 (user asked)
-			{ widgetType = "slider_float", id = "acc_nudge_elbow", label = "Accessories: toward the elbow (cm)", initialValue = 0.0, range = {-10.0, 10.0} },
-			{ widgetType = "slider_float", id = "acc_nudge_across", label = "Accessories: across the arm (cm)", initialValue = 0.0, range = {-10.0, 10.0} }, -- step 126b
+			{ widgetType = "slider_float", id = "acc_nudge_out", label = "Accessories: out from the arm (cm)", initialValue = -3.5, range = {-10.0, 10.0} }, -- step 128 (user asked)
+			{ widgetType = "slider_float", id = "acc_nudge_elbow", label = "Accessories: toward the elbow (cm)", initialValue = -0.062, range = {-10.0, 10.0} },
+			{ widgetType = "slider_float", id = "acc_nudge_across", label = "Accessories: across the arm (cm)", initialValue = 1.0, range = {-10.0, 10.0} }, -- step 126b
 			{ widgetType = "checkbox", id = "eye_ss_off", label = "Turn off screen-space reflections + contact shadows (they differ between the eyes)", initialValue = true },
 			{ widgetType = "slider_float", id = "world_mip_bias", label = "World detail: texture mip bias (game -0.5; lower = finer far textures but more shimmer in VR; higher = blockier, calmer)", initialValue = 1.0, range = {-4.0, 2.0} },
 			{ widgetType = "checkbox", id = "world_dither", label = "World detail: keep the game's dither pattern", initialValue = true },
@@ -264,23 +264,23 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "belt_heal_card", label = "Belt heal cards: weakest healing item on the left, strongest on the right (when you own a stronger one); other healing tiers leave the belt", initialValue = true },
 			{ widgetType = "checkbox", id = "belt_panic_heal", label = "Panic heal: the use-item button always uses the heal card's item; next / previous item only scroll the belt (needs the heal card)", initialValue = true },
 			{ widgetType = "checkbox", id = "belt_ammo_card", label = "Belt ammo card: shots left for a held energy weapon (small centre card; also on the weapon cards)", initialValue = false },
-			{ widgetType = "checkbox", id = "belt_3d", label = "Belt 3D skin (experimental): item models hang from a belt ring, a golden rim marks the item your hand would grab (cyan = the use-button item); no cards", initialValue = false },
+			{ widgetType = "checkbox", id = "belt_3d", label = "Belt 3D skin (experimental): item models hang from a belt ring, a golden rim marks the item your hand would grab (cyan = the use-button item); no cards", initialValue = true },
 			{ widgetType = "slider_float", id = "shoulder_zone_low", label = "Shoulder switch zone: lowest hand height (cm below the eyes)", initialValue = 24.0, range = {12.0, 40.0} },
 			{ widgetType = "slider_float", id = "grab_point_fwd", label = "Grab point: cm in front of the controller (toward the fingertips, 0 = palm)", initialValue = 3.894, range = {0.0, 14.0} },
-			{ widgetType = "slider_float", id = "belt_3d_size", label = "3D belt model size: cm (longest side)", initialValue = 10.163, range = {6.0, 12.0} },
+			{ widgetType = "slider_float", id = "belt_3d_size", label = "3D belt model size: cm (longest side)", initialValue = 8.381, range = {6.0, 12.0} },
 			{ widgetType = "checkbox", id = "weapon_cards_up", label = "Weapon cards up: prev/next weapon cards at the top right, throwable cards at the top left (shown when that hand nears its shoulder); off = under the belt", initialValue = false },
 			{ widgetType = "combo", id = "weapon_cards_show", label = "Weapon cards up: when the corner cards show", selections = {"Near shoulder or belt", "Always", "Never"}, initialValue = 1, width = 200 },
 			{ widgetType = "slider_float", id = "weapon_cards_up_x", label = "Weapon cards up: cm out to the side of the eyes", initialValue = 40.0, range = {15.0, 40.0} },
 			{ widgetType = "slider_float", id = "weapon_cards_up_y", label = "Weapon cards up: cm below the eyes", initialValue = 30.0, range = {0.0, 30.0} },
 			{ widgetType = "slider_float", id = "weapon_cards_up_z", label = "Weapon cards up: cm in front of the eyes", initialValue = 40.0, range = {5.0, 40.0} },
-			{ widgetType = "slider_float", id = "belt_3d_tilt", label = "3D belt model tilt toward your eyes: degrees", initialValue = 22.531, range = {0.0, 70.0} },
-			{ widgetType = "slider_float", id = "belt_drop", label = "Belt height: cm below your eyes", initialValue = 74.687, range = {30.0, 95.0} },
+			{ widgetType = "slider_float", id = "belt_3d_tilt", label = "3D belt model tilt toward your eyes: degrees", initialValue = 29.531, range = {0.0, 70.0} },
+			{ widgetType = "slider_float", id = "belt_drop", label = "Belt height: cm below your eyes", initialValue = 76.922, range = {30.0, 95.0} },
 			-- step 122 (headset 2026-11-20c): seated play = own belt height + camera raised to standing eye height
 			{ widgetType = "checkbox", id = "seated_play", label = "Seated play (own belt height, camera raised to standing height)", initialValue = false },
-			{ widgetType = "slider_float", id = "belt_drop_seated", label = "Belt height when seated: cm below your eyes", initialValue = 35.0, range = {15.0, 80.0} },
+			{ widgetType = "slider_float", id = "belt_drop_seated", label = "Belt height when seated: cm below your eyes", initialValue = 65.376, range = {15.0, 80.0} },
 			-- step 109: belt centre forward/back and sideways in the head-yaw frame (libs/qd_belt.lua reads them)
-			{ widgetType = "slider_float", id = "belt_fwd", label = "Belt forward: cm in front of your eyes (minus = further back)", initialValue = -2.609, range = {-25.0, 20.0} },
-			{ widgetType = "checkbox", id = "belt_body_yaw", label = "Belt turns with your body (read from your hands), not with your head", initialValue = true }, -- step 125
+			{ widgetType = "slider_float", id = "belt_fwd", label = "Belt forward: cm in front of your eyes (minus = further back)", initialValue = -21.453, range = {-25.0, 20.0} },
+			{ widgetType = "checkbox", id = "belt_body_yaw", label = "Belt turns with your body (read from your hands), not with your head", initialValue = false }, -- step 125
 			{ widgetType = "slider_float", id = "belt_side", label = "Belt sideways: cm to your right (minus = left)", initialValue = 0.0, range = {-15.0, 15.0} },
 			-- step 122 (headset 2026-11-20c): heals on the IK gloves (lower-arm frame, like the arm HUD), the other hand grabs
 			{ widgetType = "checkbox", id = "heal_gloves", label = "Healing items off the belt (weakest left, strongest right)", initialValue = true },
@@ -290,11 +290,11 @@ local configDefinition = {
 			{ widgetType = "slider_float", id = "heal_er_fwd", label = "Elbow heals (both): forward (cm)", initialValue = 0.0, range = {-20.0, 20.0} },
 			{ widgetType = "slider_float", id = "heal_er_out", label = "Elbow heals (both): outward (cm)", initialValue = -7.25, range = {-20.0, 20.0} },
 			{ widgetType = "slider_float", id = "heal_er_up", label = "Elbow heals (both): up (cm)", initialValue = -4.875, range = {-20.0, 20.0} },
-			{ widgetType = "slider_float", id = "heal_shl_fwd", label = "Left shoulder heal: forward (cm)", initialValue = 0.0, range = {-30.0, 30.0} },
-			{ widgetType = "slider_float", id = "heal_shl_out", label = "Left shoulder heal: outward (cm)", initialValue = 0.0, range = {-30.0, 30.0} },
-			{ widgetType = "slider_float", id = "heal_shl_up", label = "Left shoulder heal: up (cm)", initialValue = 0.0, range = {-30.0, 30.0} },
-			{ widgetType = "slider_float", id = "heal_shr_fwd", label = "Right shoulder heal: forward (cm)", initialValue = 0.0, range = {-30.0, 30.0} },
-			{ widgetType = "slider_float", id = "heal_shr_out", label = "Right shoulder heal: outward (cm)", initialValue = 0.0, range = {-30.0, 30.0} },
+			{ widgetType = "slider_float", id = "heal_shl_fwd", label = "Left shoulder heal: forward (cm)", initialValue = 18.0, range = {-30.0, 30.0} },
+			{ widgetType = "slider_float", id = "heal_shl_out", label = "Left shoulder heal: outward (cm)", initialValue = -11.625, range = {-30.0, 30.0} },
+			{ widgetType = "slider_float", id = "heal_shl_up", label = "Left shoulder heal: up (cm)", initialValue = -1.125, range = {-30.0, 30.0} },
+			{ widgetType = "slider_float", id = "heal_shr_fwd", label = "Right shoulder heal: forward (cm)", initialValue = 29.062, range = {-30.0, 30.0} },
+			{ widgetType = "slider_float", id = "heal_shr_out", label = "Right shoulder heal: outward (cm)", initialValue = 2.812, range = {-30.0, 30.0} },
 			{ widgetType = "slider_float", id = "heal_shr_up", label = "Right shoulder heal: up (cm)", initialValue = 0.0, range = {-30.0, 30.0} },
 			{ widgetType = "slider_float", id = "heal_gl_x", label = "Left glove heal: X (cm, across the arm)", initialValue = -8.438, range = {-30.0, 30.0} },
 			{ widgetType = "slider_float", id = "heal_gl_y", label = "Left glove heal: Y (cm, + = toward the elbow)", initialValue = 33.656, range = {-30.0, 40.0} },
@@ -305,7 +305,7 @@ local configDefinition = {
 			-- step 106: button layout (T20.remap)
 			{ widgetType = "combo", id = "button_layout", label = "Buttons: New = LT knives / pickups, left grip weapon jump, RT special attack, right grip attack / charge / fire (grabs stay on the triggers); Classic = old", selections = {"New", "Classic"}, initialValue = 1, width = 150 },
 			-- step 3: IK arms (libs/qd_ik.lua). The IK lib is only loaded when this is on at script load
-			{ widgetType = "checkbox", id = "ik_arms", label = "IK arms (experimental): arms follow your hands. Needs motion controls melee; turning it on needs a game restart", initialValue = false },
+			{ widgetType = "checkbox", id = "ik_arms", label = "IK arms (experimental): arms follow your hands. Needs motion controls melee; turning it on needs a game restart", initialValue = true },
 			-- s115: libs/qd_ikfast (the IK lib itself is untouched; off = its own methods run again, live)
 			{ widgetType = "checkbox", id = "ik_fast_math", label = "IK arms: fast math (same arms, less CPU); off = the IK library's own math", initialValue = true },
 			{ widgetType = "checkbox", id = "beam_on_x", label = "Beam only while X is held (aim with the left hand, release X to pull the item in); off = beam always on", initialValue = true },
@@ -317,7 +317,7 @@ local configDefinition = {
 			{ widgetType = "slider_float", id = "pickup_cone", label = "Pickup aim tolerance (degrees, on top of 10 cm)", initialValue = 6.0, range = {1.0, 20.0} },
 			{ widgetType = "slider_float", id = "pickup_range", label = "Pickup reach (m)", initialValue = 3.5, range = {1.0, 8.0} },
 			{ widgetType = "checkbox", id = "auto_grip", label = "Auto grip for weapons with no saved grip (computed from the weapon's shape)", initialValue = true },
-			{ widgetType = "checkbox", id = "knife_point_pose", label = "Left hand points while aiming throwing knives", initialValue = true },
+			{ widgetType = "checkbox", id = "knife_point_pose", label = "Left hand points while aiming throwing knives", initialValue = false },
 			-- step 37: knife charges as knives between the left fingers (libs/qd_knives.lua); sliders = per-knife offset from its finger bone
 			{ widgetType = "checkbox", id = "knife_fingers", label = "Throwing knives held between the left fingers (one per charge; replaces the flat knife counter; left hand stays open)", initialValue = true },
 			{ widgetType = "slider_float", id = "knife_fx", label = "Finger knives: X offset (cm, toward the next finger = minus)", initialValue = -1.3, range = {-15, 15} },
@@ -333,13 +333,13 @@ local configDefinition = {
 			{ widgetType = "slider_float", id = "dash_fx_right", label = "Weapon jump effect: cm to the right of the hand (minus = left)", initialValue = 2.0, range = {-40.0, 40.0} },
 			{ widgetType = "slider_float", id = "dash_fx_up", label = "Weapon jump effect: cm above the hand (minus = below)", initialValue = 0.0, range = {-40.0, 40.0} },
 			{ widgetType = "checkbox", id = "throw_from_hand", label = "Each thrown knife leaves from the very finger knife that vanishes, not from the view centre (look only: it still hits where the crosshair is)", initialValue = true },
-			{ widgetType = "checkbox", id = "weapon_hand_hidden", label = "Hide the right hand model while holding a weapon (not with IK arms)", initialValue = true },
+			{ widgetType = "checkbox", id = "weapon_hand_hidden", label = "Hide the right hand model while holding a weapon (not with IK arms)", initialValue = false },
 			{ widgetType = "checkbox", id = "left_hand_hidden", label = "Hide the left hand model (compass, finger knives and held items stay; not with IK arms)", initialValue = false },
 			{ widgetType = "checkbox", id = "compass_level", label = "Compass stays level (follows hand position and heading, ignores hand tilt)", initialValue = false },
 			{ widgetType = "checkbox", id = "compass_left_heading", label = "Compass heading follows where the left hand points (off = the game's aim direction)", initialValue = true },
-			{ widgetType = "checkbox", id = "compass_swivel", label = "Compass on the hand turns about the hand's pointing axis to face you (wrist roll ignored)", initialValue = true },
+			{ widgetType = "checkbox", id = "compass_swivel", label = "Compass on the hand turns about the hand's pointing axis to face you (wrist roll ignored)", initialValue = false },
 			{ widgetType = "slider_float", id = "compass_level_yaw", label = "Level compass turn (deg, if its text is not facing away from you)", initialValue = 0.0, range = {-180, 180} },
-			{ widgetType = "checkbox", id = "compass_flip", label = "Hand hidden: compass turns to face you when seen from behind", initialValue = true },
+			{ widgetType = "checkbox", id = "compass_flip", label = "Hand hidden: compass turns to face you when seen from behind", initialValue = false },
 			-- step 74: arm HUD (libs/qd_armhud.lua) replaces the flat status panel on the left hand
 			{ widgetType = "checkbox", id = "arm_hud", label = "Arm HUD: HP / energy / power / jump-sword bars on the back of the left glove (replaces the flat panel)", initialValue = true },
 			{ widgetType = "slider_float", id = "arm_hud_x", label = "Arm HUD X", initialValue = 0.0, range = {-20, 20} },
@@ -378,8 +378,8 @@ local configDefinition = {
 			{ widgetType = "slider_float", id = "knife_row_max", label = "Cuff throwables: longest row (cm; wider throwables shrink to fit)", initialValue = 16.0, range = {6.0, 40.0} },
 			{ widgetType = "slider_float", id = "knife_agap", label = "Cuff knives spacing (cm, centre to centre; used only when a model's size is unknown)", initialValue = 2.3, range = {0.5, 5} },
 			{ widgetType = "slider_float", id = "knife_ascale", label = "Cuff knives size", initialValue = 0.621, range = {0.1, 1.5} },
-			{ widgetType = "checkbox", id = "weapon_grip_from_game", label = "Weapon grip: fingers copy the flat game's hand pose for each weapon (only while the handle fit below is off)", initialValue = false }, -- step 126
-			{ widgetType = "checkbox", id = "weapon_grip_fit", label = "Weapon grip: fingers close around each weapon's handle (wins over the flat-pose copy above)", initialValue = true }, -- step 129
+			{ widgetType = "checkbox", id = "weapon_grip_from_game", label = "Weapon grip: fingers copy the flat game's hand pose for each weapon (only while the handle fit below is off)", initialValue = true }, -- step 126
+			{ widgetType = "checkbox", id = "weapon_grip_fit", label = "Weapon grip: fingers close around each weapon's handle (wins over the flat-pose copy above)", initialValue = false }, -- step 129
 			{ widgetType = "checkbox", id = "hand_pose_driver", label = "Hands open by default, fist on grip (off = the hands library poses)", initialValue = true },
 			{ widgetType = "checkbox", id = "weapon_grip_pose", label = "Right hand makes a full fist around a held weapon", initialValue = true },
 			{ widgetType = "checkbox", id = "hit_haptics", label = "Weapon hand vibrates when a hit lands", initialValue = true },
@@ -425,20 +425,20 @@ local configDefinition = {
 				widgetType = "checkbox",
 				id = "6dof_right",
 				label = "Motion Controls Melee (experimental)",
-				initialValue = false
+				initialValue = true
 			},
 			{
 				widgetType = "slider_float",
 				id = "motion_swing_speed",
 				label = "swing speed threshold (m/s)",
-				initialValue = 2.0,
+				initialValue = 1.969,
 				range = {1.0, 6.0}
 			},
 			{
 				widgetType = "slider_float",
 				id = "motion_swing_cooldown",
 				label = "swing cooldown (s)",
-				initialValue = 0.4,
+				initialValue = 0.463,
 				range = {0.1, 1.5}
 			},
 			{
@@ -458,7 +458,7 @@ local configDefinition = {
 				widgetType = "slider_float",
 				id = "spear_reach",
 				label = "SPEAR hitbox extra reach past tip (cm)",
-				initialValue = 0.0,
+				initialValue = 27.656,
 				range = {0, 150}
 			},
 			{
@@ -472,7 +472,7 @@ local configDefinition = {
 				widgetType = "slider_float",
 				id = "blade_reach",
 				label = "BLADE hitbox extra reach past tip (cm)",
-				initialValue = 0.0,
+				initialValue = 12.656,
 				range = {0, 150}
 			},
 			{ widgetType = "slider_float", id = "blade_side", label = "BLADE hitbox side shift (cm, across blade width)", initialValue = 0.0, range = {-40, 40} },
