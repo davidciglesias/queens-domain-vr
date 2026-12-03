@@ -3516,6 +3516,49 @@ function T20.fpdTick(force)
 	if not on then f.any = next(f.was) ~= nil end
 end
 
+-- step 139: stray weapon parts. Only activeWeaponMesh goes to the controller; other visible meshes of the visuals actor
+-- not attached under it stay on the game's flat weapon root and float in the air (the trident's BrokenMesh, 2026-12-04).
+-- Hidden while the held mesh is off the visuals root; shown again when it comes back (6dof off). Weapon change + 1/s.
+T20.stray = {hidden = {}, meshC = nil}
+function T20.strayUnder(c, anc)
+	local p = c
+	for _ = 1, 16 do
+		if p == nil then return false end
+		if p == anc then return true end
+		p = p.AttachParent
+	end
+	return false
+end
+function T20.strayTick()
+	local s = T20.stray
+	local m = activeWeaponMesh
+	local pawn = api:get_local_pawn(0)
+	local w = pawn ~= nil and pawn.CurrentInHandWeapon or nil
+	local v = w ~= nil and w.CurrentVisuals or nil
+	local moved = m ~= nil and v ~= nil and v.RootComponent ~= nil and not T20.strayUnder(m, v.RootComponent)
+	for i = #s.hidden, 1, -1 do -- put back parts of an old weapon, or all when the held mesh is back on the root
+		local c = s.hidden[i]
+		local valid = c ~= nil and UEVR_UObjectHook.exists(c)
+		if not valid or not moved or c:GetOwner() ~= v then
+			if valid then pcall(function() c:SetVisibility(true, false) end) end
+			table.remove(s.hidden, i)
+		end
+	end
+	if not moved then return end
+	if s.meshC == nil then s.meshC = api:find_uobject("Class /Script/Engine.MeshComponent") end
+	if s.meshC == nil then return end
+	local comps = v:K2_GetComponentsByClass(s.meshC)
+	if comps == nil then return end
+	for i = 1, #comps do
+		local c = comps[i]
+		if c ~= m and c:IsVisible() and not T20.strayUnder(c, m) then
+			c:SetVisibility(false, false)
+			s.hidden[#s.hidden + 1] = c
+			uevr.params.functions.log_info("[WEAPON] stray part hidden: " .. c:get_fname():to_string() .. " of " .. v:get_class():get_fname():to_string())
+		end
+	end
+end
+
 -- test 17: weapon sway fix. Equipment materials squash the held weapon toward the camera to fake a 60 deg viewmodel
 -- FOV (Game_MPC scalar "FPFOV", rewritten natively every tick; camera FOV is 100, headset per-eye ~110). FPFOV = camera
 -- FOV (100) verified to remove it (per-eye 110 did not). Must be written after the game tick, before rendering, so it
@@ -4032,7 +4075,8 @@ function applyNormalModeSettings(delta)
 	pcall(applyItemHudTransform, delta)
 	pcall(applyCompassOffset, delta)
 	plainMatT = (plainMatT or 0) + (delta or 0)
-	if plainMatT > 1 then plainMatT = 0 applyPlainWeaponMaterial() pcall(T20.fpdTick, true) else pcall(T20.fpdTick, false) end
+	if plainMatT > 1 then plainMatT = 0 applyPlainWeaponMaterial() pcall(T20.fpdTick, true) pcall(T20.strayTick) else pcall(T20.fpdTick, false) end
+	if activeWeaponMesh ~= T20.stray.last then T20.stray.last = activeWeaponMesh pcall(T20.strayTick) end
 	local okW, errW = pcall(T20.wchTick, delta)
 	if not okW and not T20.wchErr then T20.wchErr = true uevr.params.functions.log_info("[WCHARGE] error " .. tostring(errW)) end
 	pcall(hmdFollowDiag, delta)

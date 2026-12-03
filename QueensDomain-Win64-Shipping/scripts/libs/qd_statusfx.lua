@@ -21,6 +21,7 @@ M.COLORS = {
 	{ "poison", 0.55, 0.15, 0.75 }, { "disease", 0.45, 0.55, 0.10 }, { "weaken", 0.45, 0.45, 0.60 },
 	{ "heavy", 0.35, 0.30, 0.25 }, { "binding", 0.70, 0.55, 0.20 }, { "berserk", 0.85, 0.10, 0.05 },
 	{ "ironskin", 0.65, 0.65, 0.75 }, { "radiant", 1.00, 0.85, 0.40 }, { "magicrot", 0.30, 0.65, 0.45 },
+	{ "regen", 0.25, 0.85, 0.35 },
 }
 M.DEFAULT_COLOR = { 1.0, 1.0, 1.0 } -- unknown effect: no tint, vignette only
 -- step 124 (headset 2026-11-21: tint looked odd and differed per eye, effects hard to tell apart; user asked for several
@@ -224,6 +225,27 @@ local function widgetFx(w)
 end
 
 ---------------------------------------------------------------- step 124: quads (game art on a widget component)
+-- step 139b: clockwise wipe = two half-width clip boxes over the icon, each with a flipped, rotating dark Image
+local function wipeBuild(Q, widget, ov)
+	local half = Q.w * Q.px * 0.5
+	Q.wipeImg, Q.wipeDeg = {}, { -1.0, -1.0 }
+	for side = 1, 2 do -- 1 right half (pivot at its left edge = icon centre), 2 left half (pivot at its right edge)
+		local box = D.uevrUtils.spawn_object("Class /Script/UMG.SizeBox", widget.WidgetTree)
+		local img = D.uevrUtils.spawn_object("Class /Script/UMG.Image", widget.WidgetTree)
+		if box == nil or img == nil then log(Q.name .. ": wipe spawn failed") return end
+		box:SetWidthOverride(half)
+		box:SetClipping(1) -- ClipToBounds
+		local sl = ov:AddChildToOverlay(box)
+		sl:SetHorizontalAlignment(side == 1 and 3 or 1) sl:SetVerticalAlignment(0) -- right / left, full height
+		box:AddChild(img)
+		img:SetColorAndOpacity(M.WIPE_COLOR)
+		img:SetRenderTransformPivot({ X = side == 1 and 0.0 or 1.0, Y = 0.5 })
+		img:SetRenderScale({ X = -2.0, Y = 2.0 }) -- mirrored onto the other half, past the corners
+		img:SetRenderTransformAngle(0.0)
+		Q.wipeImg[side] = img
+	end
+	log(Q.name .. ": clockwise wipe built")
+end
 local function quadCreate(Q)
 	if os.clock() < Q.failT or D.hosts == nil then return nil end
 	Q.failT = os.clock() + 5.0
@@ -254,6 +276,7 @@ local function quadCreate(Q)
 			Q.imgs[Q.n], Q.mats[Q.n], Q.on[Q.n] = img, nil, false
 		end
 	end
+	if Q.wipe then pcall(wipeBuild, Q, widget, ov) end -- step 139b
 	widget.WidgetTree.RootWidget = ov
 	local comp = D.uevrUtils.createWidgetComponent(widget, {removeFromViewport = false, twoSided = true,
 		drawSize = vector_2(Q.w * Q.px, Q.h * Q.px)})
@@ -315,6 +338,7 @@ local IC = {}
 for i = 1, M.ICON_MAX do
 	local q = newQuad("icon" .. i, M.ICON_CM, M.ICON_CM, M.ICON_PX)
 	q.back, q.layers, q.tex, q.col = M.BADGE_BACK, 1, nil, nil
+	q.wipe, q.wk = true, nil
 	IC[i] = q
 end
 -- pure: backing colour for an effect: its colour table entry, else gold (positive) / red (negative), darkened
@@ -330,7 +354,46 @@ end
 function M.iconOffset(i, n)
 	return ((i - 1) - (n - 1) * 0.5) * (M.ICON_CM + M.ICON_GAP)
 end
-local E = { comps = {}, names = {}, pos = {}, nc = 0, compT = 0.0, pawnAddr = nil, act = {}, na = 0, n = -1, seen = {} }
+local E = { comps = {}, names = {}, pos = {}, nc = 0, compT = 0.0, pawnAddr = nil, act = {}, na = 0, n = -1, seen = {}, icon = {}, rem = {}, tot = {}, remT = {} }
+-- step 139 (2026-12-04, user: a weapon special's regen does not show on the wrist): timed effects that are not status
+-- components (no "StatusEffect" class, no Applied): a pawn component of class cls is on while remainingDuration > 0.
+-- No game overlay widget -> icon badge only (no glow). Icon = the held weapon's item icon when the effect first shows.
+-- Found with ApplyRegenEffect (two weapons share this class). k = class object (nil = not loaded yet, looked up 1 per 5 s).
+M.TIMED = {
+	{ cls = "BlueprintGeneratedClass /Game/Items/Weapons/WoodClubEvolved/WoodClubEvolved_HealEffect.WoodClubEvolved_HealEffect_C", name = "regen" },
+}
+local TM = { k = {}, tex = {}, on = {}, findT = 0.0, tot = {}, start = {}, last = {} }
+-- step 139b (user: "a clockwise layer on the icon from 0 deg growing until it covers it"): elapsed part of an effect
+-- with a known duration darkens clockwise from 12 o'clock. No custom material: two half-icon clip boxes (SizeBox,
+-- ClipToBounds) each hold a dark Image flipped (render scale -2, 2) onto the other half and rotated about the icon
+-- centre: right half sweeps 0..180 deg, left half 180..360. Durations: timed effects = remainingDuration (total = the
+-- largest seen); status components = KismetSystemLibrary timer elapsed + remaining of their TimerHandle.
+M.WIPE_COLOR = { R = 0.0, G = 0.0, B = 0.0, A = 0.55 }
+M.WIPE_STEP_DEG = 0.5 -- angle change below this is not sent
+-- pure: elapsed fraction (0..1) after dt seconds since rem was read; nil without a usable duration
+function M.wipeFrac(rem, total, dt)
+	if type(rem) ~= "number" or type(total) ~= "number" or total <= 0.0 or rem < 0.0 then return nil end
+	local left = rem - (dt or 0.0)
+	if left < 0.0 then left = 0.0 end
+	local f = 1.0 - left / total
+	if f < 0.0 then f = 0.0 elseif f > 1.0 then f = 1.0 end
+	return f
+end
+-- pure (step 139c): shift (s) for the local start time so the local remaining time `est` fits a game value `rem` that
+-- steps down once a second (true remaining in (rem - 1, rem]); at most M.WIPE_NUDGE per call, 0 when inside
+M.WIPE_NUDGE = 0.25
+function M.wipeSync(est, rem)
+	local d = 0.0
+	if est > rem + 0.05 then d = -(est - rem) elseif est < rem - 1.05 then d = (rem - 1.0) - est end
+	if d > M.WIPE_NUDGE then d = M.WIPE_NUDGE elseif d < -M.WIPE_NUDGE then d = -M.WIPE_NUDGE end
+	return d
+end
+-- pure: elapsed fraction -> right-half angle (0..180), left-half angle (0..180), both clockwise
+function M.wipeAngles(frac)
+	local a = 360.0 * (frac or 0.0)
+	if a <= 180.0 then return a, 0.0 end
+	return 180.0, a - 180.0
+end
 -- pawn status effect components (class name has "StatusEffect", not the "...Vis" visual ones), re-listed every COMP_SCAN_S
 local function effList(pawn)
 	local addr = pawn:get_address()
@@ -347,6 +410,8 @@ local function effList(pawn)
 			if okA and type(ap) == "boolean" then
 				n = n + 1
 				E.comps[n] = c
+				E.icon[n] = nil
+				E.tot[n] = nil
 				local okN, fn = pcall(function() return c:get_fname():to_string() end)
 				E.names[n] = (okN and fn or cn)
 				local okP, ps = pcall(function() return c.EffectIsPositive end)
@@ -357,6 +422,62 @@ local function effList(pawn)
 	for k = n + 1, E.nc do E.comps[k], E.names[k], E.pos[k] = nil, nil, nil end
 	if n ~= E.nc then log("status components: " .. n) end
 	E.nc = n
+end
+-- step 139: timed effects -> appended to E.act at index E.nc + i (E.comps/names/pos/icon slots past the status list)
+local function timedScan(pawn, na)
+	if os.clock() >= TM.findT then
+		TM.findT = os.clock() + M.COMP_SCAN_S
+		for i = 1, #M.TIMED do
+			if TM.k[i] == nil then TM.k[i] = uevr.api:find_uobject(M.TIMED[i].cls) end
+		end
+	end
+	for i = 1, #M.TIMED do
+		local on = false
+		local c = nil
+		if TM.k[i] ~= nil then
+			c = pawn:GetComponentByClass(TM.k[i])
+			if c ~= nil then
+				local okR, rem = pcall(function() return c.remainingDuration end)
+				on = okR and type(rem) == "number" and rem > 0.0
+			end
+		end
+		if on and not TM.on[i] then
+			TM.tex[i] = nil
+			TM.tot[i] = 0.0
+			pcall(function() TM.tex[i] = pawn.CurrentInHandWeapon.ItemData.ItemIcon end)
+			log("timed effect on: " .. M.TIMED[i].name .. " icon=" .. tostring(TM.tex[i] ~= nil))
+		end
+		TM.on[i] = on
+		local k = E.nc + i
+		E.comps[k], E.names[k], E.pos[k], E.icon[k] = c, M.TIMED[i].name, true, TM.tex[i]
+		E.tot[k], E.rem[k], E.remT[k] = nil, nil, os.clock()
+		if on then -- step 139c: the game counts down in whole seconds -> steady local clock, nudged toward the game value
+			local rem = c.remainingDuration
+			local now = os.clock()
+			if rem > TM.tot[i] then TM.tot[i] = rem end
+			local tot = TM.tot[i]
+			if TM.start[i] == nil or rem > (TM.last[i] or 0.0) then TM.start[i] = now - (tot - rem) -- new or re-applied
+			else TM.start[i] = TM.start[i] + M.wipeSync(tot - (now - TM.start[i]), rem) end
+			TM.last[i] = rem
+			E.tot[k], E.rem[k], E.remT[k] = tot, tot, TM.start[i]
+		else TM.start[i], TM.last[i] = nil, nil end
+		if on and na < M.ICON_MAX then
+			na = na + 1
+			E.act[na] = k
+		end
+	end
+	return na
+end
+-- step 139b: status component timer -> E.rem / E.tot (nil when the timer is not running)
+local function effTimer(k)
+	E.tot[k], E.rem[k], E.remT[k] = nil, nil, os.clock()
+	if TM.ksl == nil then TM.ksl = D.uevrUtils.find_default_instance("Class /Script/Engine.KismetSystemLibrary") end
+	local c = E.comps[k]
+	if TM.ksl == nil or c == nil then return end
+	local h = c.TimerHandle
+	local rem = TM.ksl:K2_GetTimerRemainingTimeHandle(c, h)
+	local el = TM.ksl:K2_GetTimerElapsedTimeHandle(c, h)
+	if type(rem) == "number" and type(el) == "number" and rem > 0.0 and el >= 0.0 then E.tot[k], E.rem[k] = rem + el, rem end
 end
 -- applied effects -> E.act (indices into E.comps), at most ICON_MAX
 local function effScan()
@@ -369,6 +490,7 @@ local function effScan()
 		if okA and ap == true and na < M.ICON_MAX then
 			na = na + 1
 			E.act[na] = k
+			pcall(effTimer, k) -- step 139b
 			if not E.seen[E.names[k]] then
 				E.seen[E.names[k]] = true
 				local hasIcon = false
@@ -377,6 +499,8 @@ local function effScan()
 			end
 		end
 	end
+	local okT, naT = pcall(timedScan, pawn, na)
+	if okT then na = naT end
 	E.na = na
 	E.dirty = true -- icons re-set at this 2 Hz cadence only (no per-frame closures)
 end
@@ -391,9 +515,10 @@ local function iconPlace(Q, i, n)
 	return quadAttach(Q, par, v, b[1] + M.iconOffset(i, n), b[2], b[3], 90.0, 0.0, 0.0, 1.0)
 end
 local function iconSet(Q, k)
+	Q.wk = k -- step 139b: wipe source
 	local c = E.comps[k]
-	local tex = nil
-	pcall(function() tex = c.Item.ItemIcon end)
+	local tex = E.icon[k]
+	if tex == nil then pcall(function() tex = c.Item.ItemIcon end) end
 	local img = Q.imgs[1]
 	if img ~= nil then
 		local ta = tex ~= nil and tex:get_address() or 0
@@ -402,8 +527,8 @@ local function iconSet(Q, k)
 			if tex ~= nil then img:SetBrushFromTexture(tex, false) img:SetVisibility(0) else img:SetVisibility(2) end
 		end
 	end
-	if Q.col ~= k and Q.bgImg ~= nil then
-		Q.col = k
+	if Q.col ~= E.names[k] and Q.bgImg ~= nil then -- step 139: keyed by name (timed slots move with the status count)
+		Q.col = E.names[k]
 		local r, g, bb, a = M.iconBack(E.names[k], E.pos[k])
 		Q.bgImg:SetColorAndOpacity({ R = r, G = g, B = bb, A = a })
 	end
@@ -411,6 +536,20 @@ end
 local function iconsOff()
 	for i = 1, M.ICON_MAX do pcall(quadShow, IC[i], false) end
 	E.n, E.dirty = -1, true
+end
+-- step 139b: per frame, shown icons only; angles sent only when they move WIPE_STEP_DEG
+local function wipeRun()
+	local now = os.clock()
+	for i = 1, M.ICON_MAX do
+		local Q = IC[i]
+		if Q.shown and Q.wipeImg ~= nil and Q.wk ~= nil then
+			local k = Q.wk
+			local f = M.wipeFrac(E.rem[k], E.tot[k], now - (E.remT[k] or now))
+			local r, l = M.wipeAngles(f or 0.0)
+			if math.abs(r - Q.wipeDeg[1]) >= M.WIPE_STEP_DEG or (r == 0.0 and Q.wipeDeg[1] ~= 0.0) then Q.wipeDeg[1] = r Q.wipeImg[1]:SetRenderTransformAngle(r) end
+			if math.abs(l - Q.wipeDeg[2]) >= M.WIPE_STEP_DEG or (l == 0.0 and Q.wipeDeg[2] ~= 0.0) then Q.wipeDeg[2] = l Q.wipeImg[2]:SetRenderTransformAngle(l) end
+		end
+	end
 end
 local function iconsRun()
 	local n = E.na
@@ -747,6 +886,7 @@ function M.tick(dt, on, style)
 	if vis > 0 then quadRun(VS, nl, placeVisor, vis == 2) elseif VS.shown then quadOff(VS) end
 	if BS.shown then quadOff(BS) end -- step 125: art badge replaced by the icon badge
 	if badge then if E.dirty then E.dirty = false iconsRun() end elseif E.n ~= -1 then iconsOff() end
+	if badge then local okW, errW = pcall(wipeRun) if not okW and os.clock() > S.errT then S.errT = os.clock() + 10.0 log("wipe error: " .. tostring(errW)) end end
 	if glow == 0 then restoreCam() return end
 	if sum > 1.0 then sum = 1.0 end
 	if sum <= 0.001 then restoreCam() return end
