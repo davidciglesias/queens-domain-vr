@@ -34,6 +34,10 @@ M.FOOD_TL = { -- UpdateFunc -> its PutInFront track field (the engine name has s
 	{ "EatAndPutAway__UpdateFunc", "EatAndPutAway_PutInFront_25DC9C21445D815413F789AC48D3D6F7" },
 }
 M.HOOK_RETRY_S = 3.0
+-- step 141b (headset 2026-12-04: teleport-to-shop effect too close): the quick-teleport overlay is pawn.TPSkySphere, a
+-- 50 cm radius sphere centred on the face (FaceFollowComp). It is depth-tested: at 10 m the floor hid it. x2.6 = 130 cm
+-- radius, under the 160 cm eye height above the feet (fake run, shop floor), so it still covers the view.
+M.SKY_SCALE = 2.6
 -- pure: scale for the food at track weight w (0 = where the game put it, 1 = fully in front) and wanted distance cm
 function M.foodK(w, cm)
 	w = tonumber(w) or 0.0
@@ -176,6 +180,21 @@ local function foodHook()
 	log(string.format("food timelines hooked: %d of %d", n, #M.FOOD_TL))
 end
 
+-- step 141b: teleport sky sphere (M.SKY_SCALE), only while visible
+local SKY = { X = 1.0, Y = 1.0, Z = 1.0 }
+local function skyTick()
+	local pawn = D.api:get_local_pawn(0)
+	local s = pawn ~= nil and pawn.TPSkySphere or nil
+	if s == nil or not s:IsVisible() then return end
+	local r = s.RelativeScale3D
+	local was = r ~= nil and r.X or -1 -- r is a live view: read before the write
+	if math.abs(was - M.SKY_SCALE) < 0.01 then return end
+	SKY.X, SKY.Y, SKY.Z = M.SKY_SCALE, M.SKY_SCALE, M.SKY_SCALE
+	s:SetRelativeScale3D(SKY)
+	S.skyN = (S.skyN or 0) + 1
+	log(string.format("teleport sky %d scaled x%.1f (was x%.2f)", S.skyN, M.SKY_SCALE, was))
+end
+
 -- every tick; works at M.POLL_S
 function M.tick(dt)
 	if D == nil then return end
@@ -185,6 +204,8 @@ function M.tick(dt)
 	local ok, err = pcall(poll)
 	if not ok and S.err == nil then S.err = tostring(err) log("error: " .. S.err) end
 	if not F.hooked then pcall(foodHook) end
+	local okS, errS = pcall(skyTick)
+	if not okS and S.skyErr == nil then S.skyErr = tostring(errS) log("sky error: " .. S.skyErr) end
 end
 
 return M
