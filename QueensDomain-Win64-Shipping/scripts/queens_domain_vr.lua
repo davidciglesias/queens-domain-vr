@@ -4308,7 +4308,7 @@ end
 T20.itemviewOk, T20.itemviewErr = pcall(function()
 	T20.itemview = require("libs/qd_itemview")
 	T20.itemview.init({ uevrUtils = uevrUtils, api = api, getValue = configui.getValue,
-		log = function(m) uevr.params.functions.log_info(m) end })
+		log = function(m) uevr.params.functions.log_info(m) end, hook = hook_function })
 	QD.itemview = T20.itemview
 end)
 if not T20.itemviewOk then T20.itemview = nil uevr.params.functions.log_info("[ITEMVIEW] load error: " .. tostring(T20.itemviewErr)) end

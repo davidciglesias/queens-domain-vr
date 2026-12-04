@@ -23,6 +23,24 @@ function M.factor(cm)
 	if cm < M.MIN_CM then cm = M.MIN_CM elseif cm > M.MAX_CM then cm = M.MAX_CM end
 	return cm / M.BASE_CM
 end
+-- step 141 (headset 2026-12-04: eaten food still too close): food pickups don't use the displays above. Their own
+-- timelines set the ACTOR's world transform every frame to Animation(...): at PutInFront = 1 that is ~7.35 cm in front
+-- of the camera at 0.1 scale (bridge, 2026-12-04). A post-hook on each timeline's UpdateFunc (runs after the game set the
+-- transform) scales position about the camera and the actor scale by kEff, blended by the PutInFront track.
+M.FOOD_CLASS = "BlueprintGeneratedClass /Game/Items/Upgrades/SharedContent/Food_Pickup_Base.Food_Pickup_Base_C"
+M.FOOD_BASE_CM = 7.35
+M.FOOD_TL = { -- UpdateFunc -> its PutInFront track field (the engine name has spaces; the SDK dump shows underscores)
+	{ "Pick Up From Cloche__UpdateFunc", "Pick_Up_From_Cloche_PutInFront_41A0F44B47870436131633984CBC00B5" },
+	{ "EatAndPutAway__UpdateFunc", "EatAndPutAway_PutInFront_25DC9C21445D815413F789AC48D3D6F7" },
+}
+M.HOOK_RETRY_S = 3.0
+-- pure: scale for the food at track weight w (0 = where the game put it, 1 = fully in front) and wanted distance cm
+function M.foodK(w, cm)
+	w = tonumber(w) or 0.0
+	if w ~= w or w < 0.0 then w = 0.0 elseif w > 1.0 then w = 1.0 end
+	local full = M.factor(cm) * M.BASE_CM / M.FOOD_BASE_CM
+	return 1.0 + (full - 1.0) * w
+end
 -- pure: name of a component added at run time without a name (AddComponentByClass): "SceneComponent_2147452697"
 function M.isTempName(n) return type(n) == "string" and n:find("^SceneComponent_%d+$") ~= nil end
 
@@ -31,7 +49,7 @@ local S = { t = 0.0, anchor = nil, cam = nil, k = nil, skip = {}, skipN = nil, m
 M.S = S
 local scl = { X = 1.0, Y = 1.0, Z = 1.0 }
 
--- d: { uevrUtils, api, getValue, log }
+-- d: { uevrUtils, api, getValue, log, hook = hook_function (step 141) }
 function M.init(d) D = d end
 local function log(m) if D ~= nil and D.log ~= nil then D.log("[ITEMVIEW] " .. m) end end
 
@@ -114,6 +132,50 @@ local function poll()
 	end
 end
 
+-- step 141: food timelines (see M.FOOD_CLASS); runs inside the game's UpdateFunc, reuses FV / FS / FHIT
+local F = { hooked = false, nextTry = 0.0, ev = 0, err = nil, lastObj = nil, maxW = 0.0 }
+M.F = F
+local FV, FS, FHIT = { X = 0.0, Y = 0.0, Z = 0.0 }, { X = 1.0, Y = 1.0, Z = 1.0 }, {}
+local function foodPost(obj, field)
+	local w = obj[field]
+	if type(w) ~= "number" or w <= 0.0 then return end
+	local k = M.foodK(w, D.getValue ~= nil and D.getValue("item_view_cm") or nil)
+	if k == 1.0 then return end
+	local pawn = D.api:get_local_pawn(0)
+	local cam = pawn ~= nil and pawn.FirstPersonCamera or nil
+	if cam == nil then return end
+	local c, l, s = cam:K2_GetComponentLocation(), obj:K2_GetActorLocation(), obj:GetActorScale3D()
+	FV.X, FV.Y, FV.Z = c.X + (l.X - c.X) * k, c.Y + (l.Y - c.Y) * k, c.Z + (l.Z - c.Z) * k
+	FS.X, FS.Y, FS.Z = s.X * k, s.Y * k, s.Z * k
+	obj:K2_SetActorLocation(FV, false, FHIT, true)
+	obj:SetActorScale3D(FS)
+	local a = obj:get_address()
+	if F.lastObj ~= a or (w >= 1.0 and F.maxW < 1.0) then
+		F.lastObj, F.maxW = a, w
+		F.ev = F.ev + 1
+		log(string.format("food %d moved to x%.2f (track %.2f), %.1f cm from the camera", F.ev, k, w,
+			math.sqrt((FV.X - c.X) ^ 2 + (FV.Y - c.Y) ^ 2 + (FV.Z - c.Z) ^ 2)))
+	end
+end
+local function foodHook()
+	if F.hooked or D.hook == nil then return end
+	local now = os.clock()
+	if now < F.nextTry then return end
+	F.nextTry = now + M.HOOK_RETRY_S
+	if D.api:find_uobject(M.FOOD_CLASS) == nil then return end -- not loaded yet
+	local n = 0
+	for i = 1, #M.FOOD_TL do
+		local field = M.FOOD_TL[i][2]
+		local ok = D.hook(M.FOOD_CLASS, M.FOOD_TL[i][1], false, nil, function(fn, obj)
+			local okP, errP = pcall(foodPost, obj, field)
+			if not okP and F.err == nil then F.err = tostring(errP) log("food error: " .. F.err) end
+		end)
+		if ok then n = n + 1 end
+	end
+	F.hooked = true
+	log(string.format("food timelines hooked: %d of %d", n, #M.FOOD_TL))
+end
+
 -- every tick; works at M.POLL_S
 function M.tick(dt)
 	if D == nil then return end
@@ -122,6 +184,7 @@ function M.tick(dt)
 	S.t = 0.0
 	local ok, err = pcall(poll)
 	if not ok and S.err == nil then S.err = tostring(err) log("error: " .. S.err) end
+	if not F.hooked then pcall(foodHook) end
 end
 
 return M

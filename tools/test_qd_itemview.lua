@@ -48,5 +48,12 @@ cm = 30
 V.tick(1.0)
 check("distance option follows live", anchor.scale == 3.0)
 
+-- step 141: food scale
+local function near(a, b) return math.abs(a - b) < 1e-6 end
+check("food at the pedestal untouched", V.foodK(0, 50) == 1.0 and V.foodK(-1, 50) == 1.0 and V.foodK(nil, 50) == 1.0)
+check("food fully in front", near(V.foodK(1, 50) * V.FOOD_BASE_CM, 50.0) and near(V.foodK(2, 50), V.foodK(1, 50)))
+check("food half way blends", near(V.foodK(0.5, 50), 1.0 + (V.foodK(1, 50) - 1.0) * 0.5))
+check("food follows the distance option", near(V.foodK(1, 30) * V.FOOD_BASE_CM, 30.0))
+
 print(string.format("qd_itemview: %d passed, %d failed", passed, failed))
 return failed
