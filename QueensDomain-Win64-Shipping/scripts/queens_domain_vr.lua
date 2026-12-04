@@ -3539,7 +3539,9 @@ function T20.strayTick()
 	for i = #s.hidden, 1, -1 do -- put back parts of an old weapon, or all when the held mesh is back on the root
 		local c = s.hidden[i]
 		local valid = c ~= nil and UEVR_UObjectHook.exists(c)
-		if not valid or not moved or c:GetOwner() ~= v then
+		-- step 140: a swap tick can run with the old held mesh and hide the new weapon's own mesh (log 2026-12-04): a part
+		-- that is now the held mesh or under it comes back
+		if not valid or not moved or c:GetOwner() ~= v or c == m or T20.strayUnder(c, m) then
 			if valid then pcall(function() c:SetVisibility(true, false) end) end
 			table.remove(s.hidden, i)
 		end
@@ -4446,6 +4448,59 @@ function T20.npcTry(pawn, maxT)
 	uevr.params.functions.log_info(string.format("[LEVER] right-hand interact %s via box at %.0f cm ok=%s %s", cn, bestT, tostring(okI), okI and "" or tostring(errI)))
 	return okI
 end
+-- step 140 (headset 2026-12-04: secret walls stopped opening once the right-hand X fallback went default off, s131).
+-- Fake-headset probe, slot 2: from the opening side a wall says interactible (GetInteractInfo, CanOpenFromPlayerPos),
+-- yet the game's own interact target never picks it in VR (Current_Interact_Actor nil, CanInteract false). On an X
+-- press the game does not use: secret walls (class + subclasses) near the left hand, InteractBox on the left aim ray
+-- (same test as npcTry), that say interactible get Interact(pawn). Press-time only. Logs "[LEVER] ...".
+T20.WALL_CLASS = "BlueprintGeneratedClass /Game/Blueprints/SecretWall.SecretWall_C"
+T20.wl = { o1 = {}, o2 = {}, o3 = {} }
+function T20.wallTry()
+	local W = T20.wl
+	if W.cls == nil then W.cls = api:find_uobject(T20.WALL_CLASS) W.box = api:find_uobject("Class /Script/Engine.BoxComponent") end
+	if W.cls == nil or W.box == nil then return false end
+	local pawn = api:get_local_pawn(0)
+	local ctrl = controllers.getController(0, true) or controllers.getController(0)
+	if pawn == nil or ctrl == nil then return false end
+	local p, f = ctrl:K2_GetComponentLocation(), ctrl:GetForwardVector()
+	local near = T20.NPC_RANGE + 600.0
+	local best, bestS, bestT, nw = nil, 1e9, 0, 0
+	for _, a in ipairs(UEVR_UObjectHook.get_objects_by_class(W.cls, false) or {}) do
+		pcall(function()
+			local l = a:K2_GetActorLocation()
+			if math.abs(l.X - p.X) > near or math.abs(l.Y - p.Y) > near or math.abs(l.Z - p.Z) > near then return end
+			nw = nw + 1
+			for _, b in ipairs(a:K2_GetComponentsByClass(W.box) or {}) do
+				if b:get_fname():to_string() == "InteractBox" then
+					local c, e = b:K2_GetComponentLocation(), b:GetScaledBoxExtent()
+					local dx, dy, dz = c.X - p.X, c.Y - p.Y, c.Z - p.Z
+					local t = dx * f.X + dy * f.Y + dz * f.Z
+					if t >= 0 and t <= T20.NPC_RANGE then
+						local px, py, pz = dx - t * f.X, dy - t * f.Y, dz - t * f.Z
+						local d = math.sqrt(px * px + py * py + pz * pz)
+						local r = math.max(30.0, math.min(100.0, math.max(e.X, e.Y, e.Z)))
+						if d <= r and d / r < bestS then best, bestS, bestT = a, d / r, t end
+					end
+				end
+			end
+		end)
+	end
+	if best == nil then
+		if nw > 0 then uevr.params.functions.log_info(string.format("[LEVER] no secret wall on the left ray (%d near)", nw)) end
+		return false
+	end
+	local can = true
+	pcall(function()
+		W.o1.result, W.o2.result, W.o3.result = nil, nil, nil
+		best:GetInteractInfo(pawn, W.o1, W.o2, W.o3)
+		if W.o1.result == false then can = false end
+	end)
+	local cn = best:get_class():get_fname():to_string()
+	if not can then uevr.params.functions.log_info("[LEVER] " .. cn .. " (left ray) not interactible from here") return false end
+	local okI, errI = pcall(function() best:Interact(pawn) end)
+	uevr.params.functions.log_info(string.format("[LEVER] left-hand interact %s at %.0f cm ok=%s %s", cn, bestT, tostring(okI), okI and "" or tostring(errI)))
+	return okI
+end
 function canInteract()
 	local playerController = uevr.api:get_player_controller(0)
 	if playerController ~= nil and playerController.MyHUD ~= nil then
@@ -4964,6 +5019,9 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
 				if T20.pkAimHit ~= true and T20.pkAimRight == true then -- step 124: lever / switch under the right index
 					local okL, used = pcall(T20.leverTry)
 					if okL and used then T20.xAimed, T20.xGame = true, false end -- swallow this press (game would use the left aim)
+				elseif T20.pkAimHit ~= true and not T20.xGame then -- step 140: secret walls the game's target misses
+					local okW, used = pcall(T20.wallTry)
+					if okW and used then T20.xAimed = true end
 				end
 			end
 			if not x then T20.xAimed = false T20.xGame = false end

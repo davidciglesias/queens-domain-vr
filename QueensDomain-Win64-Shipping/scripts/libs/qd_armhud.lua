@@ -926,13 +926,21 @@ function M.tick(dt, play)
 	S.t = 0.0
 	local hand = nil
 	pcall(function() hand = D.hands.getHandComponent(Handed.Left) end)
-	local on = M.enabled() and play and hand ~= nil and D.uevrUtils.getValid(hand) ~= nil
+	local en, hok = M.enabled(), hand ~= nil and D.uevrUtils.getValid(hand) ~= nil
+	local on = en and play and hok
+	local hv = true
 	if on and D.configui.getValue("left_hand_hidden") ~= true then
-		local hv = true
 		pcall(function() hv = hand.bVisible ~= false end)
 		on = hv -- menus hide the hand: hide with it
 	end
-	if not on then setVis(false) M.foreRelease(0) M.upperRelease(0) return end
+	if not on then
+		if S.vis ~= false then -- step 140: why the panel hides (user 2026-12-04: it vanished mid-play)
+			log(string.format("panel hidden: enabled=%s play=%s hand=%s handVisible=%s", tostring(en), tostring(play), tostring(hok), tostring(hv)))
+			S.hideLogged = true
+		end
+		setVis(false) M.foreRelease(0) M.upperRelease(0) return
+	end
+	if S.hideLogged then S.hideLogged = nil log("panel shown again") end
 	if not ensurePanel(hand) then return end
 	M.readTuning(D.configui.getValue, S.tuneNow)
 	if not sameTuning(S.tune, S.tuneNow) then placePanel(S.tuneNow) end
@@ -1036,7 +1044,10 @@ function M.coinTick(dt, play)
 		pcall(function() cv = compass.bVisible ~= false end)
 		on = cv
 	end
-	if not on then coinVis(false) return end
+	if not on then
+		if C.vis == true then log(string.format("coin hidden: play=%s option=%s compass=%s", tostring(play), tostring(D.configui.getValue("coin_counter")), tostring(compass ~= nil))) end
+		coinVis(false) return
+	end
 	local pawn = D.api:get_local_pawn(0)
 	if pawn == nil then return end
 	local item = findCoin(pawn)

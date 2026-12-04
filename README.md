@@ -1,7 +1,7 @@
 # Queen's Domain VR
 
 An unofficial VR mod for Queen's Domain, running through [UEVR](https://github.com/praydog/UEVR).
-Version 0.1.3.
+Version 0.1.4.
 
 ## Features
 
@@ -46,7 +46,7 @@ Bindings, edit the game's binding, and bind as clicks:
 | Left View | A Button Touch Left (opens the status screen) |
 | D-pad | DPad Up / Down / Left / Right |
 
-Save the binding. If a button stops working later, check it again.
+Save the binding. If a button stops working later, check it again: a Steam update can replace the game's binding.
 
 If the status screen opens on its own, check that nothing binds **A Button Touch Left** to a touch input, or untick
 "Open the status screen with View / Back" under Inventory in the mod's panel.
