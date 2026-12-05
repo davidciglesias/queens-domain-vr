@@ -31,7 +31,7 @@ The release does not include or require the base profile's native plugin `uevr_u
 
 ## Reference projects
 - [Crementif/BotW-BetterVR](https://github.com/Crementif/BotW-BetterVR) (MIT): slash/stab detection approach; code may be reused (MIT is AGPL-compatible). Any copied or ported code keeps its copyright notice (see below).
-- [bldbrne-vr](https://github.com/bldbrne-vr/bldbrne-vr) (AGPL-3.0): swing-detection concepts. This project is AGPL-3.0, so its code may be adapted, with its copyright notices kept.
+- [bldbrne-vr](https://github.com/bldbrne-vr/bldbrne-vr) (AGPL-3.0): swing-detection concepts; the hold-to-freeze grip adjust flow (freeze the weapon, realign the hand, save per weapon; grip_adjust.h). This project is AGPL-3.0, so its code may be adapted, with its copyright notices kept.
 
 ## Test tooling
 `tools/run_tests.py` uses [lupa](https://github.com/scoder/lupa) (MIT) to run

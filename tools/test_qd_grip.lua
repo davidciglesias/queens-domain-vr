@@ -69,5 +69,116 @@ do -- pickups: long axis through the fist, thin axis out of the palm, bounds cen
 	check("hold coin flat face out", info3.thin == "Z" and info3.axis == "X" and g.rotate(rot3, {0, 0, 1})[3] < -0.99)
 end
 
+-- step 142: flat seat
+do
+	local refO = {rot = {Pitch = 0, Yaw = 87.1, Roll = 12.4}, loc = {6.0, 1.855, -1.4}, s = 1.0}
+	local refT = {rot = {Pitch = 180, Yaw = 0, Roll = 0}, loc = {0, 2.7, 0}, s = 1.0}
+	local r, l, s = g.flatSeat(refO, refT, refT, refO.s)
+	local function sameRot(a, b)
+		for i = 1, 3 do if not nearV(g.rotate(a, ({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}})[i]), g.rotate(b, ({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}})[i]), 1e-6) then return false end end
+		return true
+	end
+	check("flat seat: reference unchanged", sameRot(r, refO.rot) and nearV(l, refO.loc, 1e-6) and near(s, 1.0))
+	-- same template rotation, origin 2.7 cm further along the template: moves along the held weapon's axis only
+	local r2, l2 = g.flatSeat(refO, refT, {rot = refT.rot, loc = {0, 0, 0}, s = 1.0})
+	local d = g.rotate(refO.rot, {0, -2.7, 0})
+	check("flat seat: offset follows the mesh axis", sameRot(r2, refO.rot) and nearV(l2, {6.0 + d[1], 1.855 + d[2], -1.4 + d[3]}, 1e-6))
+	-- any mesh point: C * T == refO * inverse(refT) * T, checked on a point
+	local T = {rot = {Pitch = -30, Yaw = 10, Roll = 5}, loc = {1, -2, 3}, s = 0.8}
+	local r3, l3, s3 = g.flatSeat(refO, refT, T)
+	local p = {4, -7, 2}
+	local inBone = g.rotate(T.rot, {p[1] * T.s, p[2] * T.s, p[3] * T.s})
+	inBone = {inBone[1] + T.loc[1] - refT.loc[1], inBone[2] + T.loc[2] - refT.loc[2], inBone[3] + T.loc[3] - refT.loc[3]}
+	local m = g.rotMatrix(refT.rot.Pitch, refT.rot.Yaw, refT.rot.Roll)
+	local inRef = {m[1][1] * inBone[1] + m[1][2] * inBone[2] + m[1][3] * inBone[3], m[2][1] * inBone[1] + m[2][2] * inBone[2] + m[2][3] * inBone[3],
+		m[3][1] * inBone[1] + m[3][2] * inBone[2] + m[3][3] * inBone[3]}
+	local want = g.rotate(refO.rot, inRef)
+	want = {want[1] + refO.loc[1], want[2] + refO.loc[2], want[3] + refO.loc[3]}
+	local got = g.rotate(r3, {p[1] * s3, p[2] * s3, p[3] * s3})
+	got = {got[1] + l3[1], got[2] + l3[2], got[3] + l3[3]}
+	check("flat seat: composed transform maps points", nearV(got, want, 1e-6) and near(s3, 0.8))
+	-- a scaled reference (sword shown 1.2x): its handle stays put, other weapons keep their own scale
+	local refO2 = {rot = refO.rot, loc = refO.loc, s = 1.2}
+	local r4, l4, s4 = g.flatSeat(refO2, refT, refT, 1.2)
+	check("flat seat: scaled reference unchanged", sameRot(r4, refO.rot) and nearV(l4, refO.loc, 1e-6) and near(s4, 1.2))
+	local _, l5, s5 = g.flatSeat(refO2, refT, {rot = refT.rot, loc = refT.loc, s = 1.0})
+	local h4 = g.rotate(refO.rot, {0, -2.7 * 1.2, 0}) -- the sword's bone point under its 1.2x grip
+	local h5 = g.rotate(refO.rot, {0, -2.7, 0})
+	check("flat seat: same bone point at the weapon's own scale", near(s5, 1.0)
+		and nearV({l5[1] + h5[1], l5[2] + h5[2], l5[3] + h5[3]}, {refO.loc[1] + h4[1], refO.loc[2] + h4[2], refO.loc[3] + h4[3]}, 1e-6))
+
+	-- step 144: pivot about the grip point
+	local P = g.gripPoint(refO, refT)
+	local hb = g.rotate(refO.rot, {0, -2.7, 0})
+	check("grip point = reference bone point", nearV(P, {refO.loc[1] + hb[1], refO.loc[2] + hb[2], refO.loc[3] + hb[3]}, 1e-6))
+	local Z0 = {Pitch = 0, Yaw = 0, Roll = 0}
+	local r6, l6 = g.pivot(refO.rot, refO.loc, P, Z0)
+	check("pivot: zero is identity", sameRot(r6, refO.rot) and nearV(l6, refO.loc, 1e-9))
+	local Q = {Pitch = 0, Yaw = 0, Roll = 90}
+	local r7, l7 = g.pivot(r3, l3, P, Q)
+	local function place(r, l, s, q) local v = g.rotate(r, {q[1] * s, q[2] * s, q[3] * s}) return {v[1] + l[1], v[2] + l[2], v[3] + l[3]} end
+	local before, after = place(r3, l3, s3, p), place(r7, l7, s3, p)
+	local want7 = g.rotate(Q, {before[1] - P[1], before[2] - P[2], before[3] - P[3]})
+	check("pivot: points turn about P", nearV(after, {P[1] + want7[1], P[2] + want7[2], P[3] + want7[3]}, 1e-6))
+	-- UE convention: roll +90 maps controller +Y to -Z
+	check("pivot: roll 90 maps +Y to -Z", nearV(g.rotate(Q, {0, 1, 0}), {0, 0, -1}, 1e-9))
+	-- the bone point of a flat-seated weapon stays on P after the pivot
+	local bp = place(r7, l7, s3, (function()
+		local mT = g.rotMatrix(T.rot.Pitch, T.rot.Yaw, T.rot.Roll)
+		local q = {-T.loc[1], -T.loc[2], -T.loc[3]}
+		return {(mT[1][1] * q[1] + mT[1][2] * q[2] + mT[1][3] * q[3]) / T.s, (mT[2][1] * q[1] + mT[2][2] * q[2] + mT[2][3] * q[3]) / T.s,
+			(mT[3][1] * q[1] + mT[3][2] * q[2] + mT[3][3] * q[3]) / T.s}
+	end)())
+	check("pivot: bone point stays in the fist", nearV(bp, P, 1e-6))
+
+	-- step 145: long weapons slide forward so at most maxBack stays behind the fist
+	local R0 = {Pitch = 0, Yaw = 0, Roll = 0}
+	local F = {10, 0, 0}
+	-- 150 cm shaft along X centred on the fist: 75 behind -> slide 55 toward +X... the far end from the fist is either; t = 0 -> +1 side
+	local l8, k8 = g.buttSlide(R0, {10, 0, 0}, 1.0, {0, 0, 0}, {75, 3, 3}, F, 20, 90, 6)
+	check("butt slide: 75 behind -> 20 behind", near(k8, 55) and nearV(l8, {65, 0, 0}, 1e-9))
+	-- head toward -X: fist near the +X end with 50 behind -> moves toward -X by 30
+	local l9, k9 = g.buttSlide(R0, {-15, 0, 0}, 1.0, {0, 0, 0}, {75, 3, 3}, F, 20, 90, 6)
+	check("butt slide: toward the far end", near(k9, 30) and nearV(l9, {-45, 0, 0}, 1e-9))
+	local _, k10 = g.buttSlide(R0, {10, 0, 0}, 1.0, {0, 0, 0}, {40, 3, 3}, F, 20, 90, 6)
+	check("butt slide: short weapons untouched", k10 == 0)
+	local _, k11 = g.buttSlide(R0, {10, 10, 0}, 1.0, {0, 0, 0}, {75, 3, 3}, F, 20, 90, 6)
+	check("butt slide: fist off the shaft untouched", k11 == 0)
+	local _, k12 = g.buttSlide(R0, {-45, 0, 0}, 1.0, {0, 0, 0}, {75, 3, 3}, F, 20, 90, 6)
+	check("butt slide: already near the end untouched", k12 == 0)
+	-- rotated + scaled + bounds origin: the fist ends 20 cm from the butt along the turned axis
+	local Rr = {Pitch = 62, Yaw = -6, Roll = 30}
+	local l13, k13 = g.buttSlide(Rr, {3, 1, 2}, 1.2, {0, 5, 0}, {4, 60, 4}, {3, 1, 2}, 20, 90, 6)
+	local dY = g.rotMatrix(62, -6, 30)[2]
+	local c13 = g.rotate(Rr, {0, 6, 0})
+	local v13 = {3 - l13[1] - c13[1], 1 - l13[2] - c13[2], 2 - l13[3] - c13[3]}
+	local t13 = v13[1] * dY[1] + v13[2] * dY[2] + v13[3] * dY[3]
+	check("butt slide: turned and scaled", k13 > 0 and near(72 - math.abs(t13), 20))
+	local d14, q14 = g.longAxis({Pitch = 0, Yaw = 90, Roll = 0}, {14, 35, 4})
+	check("long axis: local Y turned by yaw 90 -> -X, ratio 2.5", nearV(d14, {-1, 0, 0}, 1e-9) and near(q14, 2.5))
+	local _, q15 = g.longAxis(R0, {21, 21, 16})
+	check("long axis: round shapes ratio 1", near(q15, 1.0))
+	-- step 147: turn about an axis
+	local q16 = g.axisRot({0, 0, 1}, 90)
+	check("axis turn: 90 about Z maps X -> Y", nearV(g.rotate(q16, {1, 0, 0}), {0, 1, 0}, 1e-6))
+	local k17 = {0.6, 0, 0.8}
+	local q17 = g.axisRot(k17, 73)
+	check("axis turn: the axis stays put", nearV(g.rotate(q17, k17), k17, 1e-6))
+	local v17 = g.rotate(q17, {0, 1, 0})
+	check("axis turn: perpendicular vector turns by the angle", near(v17[2], math.cos(math.rad(73))) and near(v17[1] * 0.8 - v17[3] * 0.6, -math.sin(math.rad(73))))
+	-- step 148: grip trim
+	local b18r, b18l = {Pitch = 12, Yaw = 87, Roll = -30}, {6, 2, -1.4}
+	local z18r, z18l = g.trimApply(b18r, b18l, {rot = {Pitch = 0, Yaw = 0, Roll = 0}, loc = {0, 0, 0}})
+	check("trim: zero trim is identity", nearV(z18l, b18l, 1e-9) and near(z18r.Yaw, 87))
+	local n18r, n18l = {Pitch = -40, Yaw = 10, Roll = 65}, {-3, 11, 4}
+	local tr18, cap18 = g.trimFrom(b18r, b18l, n18r, n18l)
+	local a18r, a18l = g.trimApply(b18r, b18l, tr18)
+	local p18 = {3, -7, 20}
+	check("trim: trimFrom then trimApply lands on the target", not cap18 and nearV(a18l, n18l, 1e-6)
+		and nearV(g.rotate(a18r, p18), g.rotate(n18r, p18), 1e-6))
+	local tr19, cap19 = g.trimFrom(b18r, b18l, b18r, {b18l[1] + 90, b18l[2], b18l[3]}, 40)
+	check("trim: slide capped at maxCm", cap19 and nearV(tr19.loc, {40, 0, 0}, 1e-6))
+end
+
 print(string.format("qd_grip: %d passed, %d failed", passed, failed))
 return failed

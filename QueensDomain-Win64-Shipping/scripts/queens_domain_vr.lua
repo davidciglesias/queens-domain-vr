@@ -312,12 +312,16 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "beam_on_x", label = "Beam only while X is held (aim with the left hand, release X to pull the item in); off = beam always on", initialValue = true },
 			{ widgetType = "checkbox", id = "pickup_beam_ray", label = "Pickup beam from the aiming hand to the targeted item", initialValue = false },
 			{ widgetType = "checkbox", id = "pickup_right_hand2", label = "X pickups aim with the right hand and fly into it (new layout: always; classic: while X is held)", initialValue = false },
+			{ widgetType = "checkbox", id = "secret_wall_buzz", label = "Left hand vibrates near a secret wall you can open from where you stand", initialValue = false }, -- step 143
 			{ widgetType = "checkbox", id = "lever_right_hand2", label = "X on levers, switches, chests and characters: aim with the right hand", initialValue = false }, -- step 124; s131: renamed, default off (headset 2026-11-22: right-hand X fired effects twice; left hand only)
 			{ widgetType = "slider_float", id = "item_view_cm", label = "Distance from the eyes (cm)", initialValue = 50.0, range = {10.0, 120.0} }, -- step 137
 			{ widgetType = "checkbox", id = "pickup_hide_showcase", label = "Hide the game's flat \"item comes to you\" display after a pickup (the item is already in your hand)", initialValue = true },
 			{ widgetType = "slider_float", id = "pickup_cone", label = "Pickup aim tolerance (degrees, on top of 10 cm)", initialValue = 6.0, range = {1.0, 20.0} },
 			{ widgetType = "slider_float", id = "pickup_range", label = "Pickup reach (m)", initialValue = 3.5, range = {1.0, 8.0} },
 			{ widgetType = "checkbox", id = "auto_grip", label = "Auto grip for weapons with no saved grip (computed from the weapon's shape)", initialValue = true },
+			{ widgetType = "checkbox", id = "flat_weapon_grip", label = "Hold melee weapons where the flat game holds them (handle in the fist)", initialValue = true }, -- step 142
+			{ widgetType = "checkbox", id = "grip_adjust", label = "Adjust a weapon's grip: hold X (interact), press A (jump), keep both held until it freezes, line your hand up with it, let go (right trigger meanwhile = default grip)", initialValue = true }, -- step 148
+			{ widgetType = "button", id = "grip_adjust_reset", label = "Reset all adjusted weapon grips" }, -- step 148
 			{ widgetType = "checkbox", id = "knife_point_pose", label = "Left hand points while aiming throwing knives", initialValue = false },
 			-- step 37: knife charges as knives between the left fingers (libs/qd_knives.lua); sliders = per-knife offset from its finger bone
 			{ widgetType = "checkbox", id = "knife_fingers", label = "Throwing knives held between the left fingers (one per charge; replaces the flat knife counter; left hand stays open)", initialValue = true },
@@ -521,8 +525,8 @@ pcall(function()
 		{ "Throwing knives (left hand)", { "aim_dot", "aim_dot_size", "hide_knife_model", "knife_point_pose", "throw_from_hand", "throw_aim_pitch", "throw_aim_yaw",
 			"knife_fingers", "#Finger knives|Finger knives", "knife_fx", "knife_fy", "knife_fz", "knife_fpitch", "knife_fyaw", "knife_froll", "knife_fscale", "knife_fbone",
 			"knife_forearm", "knife_row_forearm", "#Cuff row|Cuff knives", "knife_ax", "knife_ay", "knife_az", "knife_apitch", "knife_ayaw", "knife_aroll", "knife_edge_gap", "knife_row_max", "knife_agap", "knife_ascale" } },
-		{ "Pickups and levers", { "pickup_assist", "pickup_auto_take", "pickup_auto_hold", "beam_on_x", "pickup_beam_ray", "pickup_right_hand2", "lever_right_hand2",
-			"pickup_hide_showcase", "pickup_cone", "pickup_range", "auto_grip" } },
+		{ "Pickups and levers", { "pickup_assist", "pickup_auto_take", "pickup_auto_hold", "beam_on_x", "pickup_beam_ray", "pickup_right_hand2", "lever_right_hand2", "secret_wall_buzz",
+			"pickup_hide_showcase", "pickup_cone", "pickup_range", "auto_grip", "flat_weapon_grip" } },
 		{ "Belt", { "belt", "belt_body_yaw", "belt_3d", "belt_3d_size", "belt_3d_tilt", "belt_slots", "belt_heal_card", "belt_panic_heal", "belt_ammo_card", "belt_arrows",
 			"item_hud", "grab_button", "grab_point_fwd" } },
 		{ "Healing items", { "heal_gloves", "heal_spot", "#Elbow heals (left and right)", "heal_er_fwd", "heal_er_out", "heal_er_up",
@@ -758,17 +762,19 @@ function T20.agIsRanged(weapon) -- class chain contains GunBase_WeaponScript_C (
 	end)
 	return ok and r == true
 end
+function T20.agLoad() -- saved entries, read once
+	if T20.agKnown ~= nil then return end
+	T20.agKnown = {}
+	local okJ, p = pcall(json.load_file, "attachments_parameters.json")
+	if okJ and type(p) == "table" and type(p.attachmentOffsets) == "table" then
+		for _, e in ipairs(p.attachmentOffsets) do if e.id ~= nil then T20.agKnown[e.id] = e end end
+	end
+end
 function autoGripEnsure(mesh, weapon)
 	if mesh == nil then return end
 	local asset = mesh.StaticMesh or mesh.SkeletalMesh -- skeletal weapon meshes: same bounds call
 	if asset == nil then return end
-	if T20.agKnown == nil then
-		T20.agKnown = {}
-		local okJ, p = pcall(json.load_file, "attachments_parameters.json")
-		if okJ and type(p) == "table" and type(p.attachmentOffsets) == "table" then
-			for _, e in ipairs(p.attachmentOffsets) do if e.id ~= nil then T20.agKnown[e.id] = e end end
-		end
-	end
+	T20.agLoad()
 	local id = attachments.getAttachmentIDFromAttachment(mesh)
 	if id == nil or T20.agDone[id] then return end
 	T20.agDone[id] = true
@@ -785,6 +791,299 @@ function autoGripEnsure(mesh, weapon)
 	uevr.params.functions.log_info(string.format("[GRIP] auto %s ranged=%s axis=%s%s len=%.0f pivotGrip=%s rot=(%.1f,%.1f,%.1f) loc=(%.1f,%.1f,%.1f) scale=%.2f",
 		id, tostring(ranged), info.sign < 0 and "-" or "+", info.axis, info.length, tostring(info.pivotGrip), rot.Pitch, rot.Yaw, rot.Roll, loc.X, loc.Y, loc.Z, sc))
 end
+
+-- step 142: melee weapons held like in the flat game (option flat_weapon_grip; math and reasoning in qd_grip.flatSeat).
+-- Applied where the attachments lib reads a weapon's offset (only when a weapon gets attached), never saved: the lib
+-- writes the offset it just read back into the entry (initAttachment -> updateAttachmentTransform -> setAttachmentOffset,
+-- saved to data/attachments_parameters.json; caught in the fake test 2026-12-04), so that echo of our value is dropped
+-- (T20.fsActive). The entry keeps its own scale, the reference sword its tuned grip; guns and the left hand are left alone.
+T20.FS_REF_TPL = {rot = {Pitch = 180.0, Yaw = 0.0, Roll = 0.0}, loc = {0.0, 2.6549, 0.0}, s = 1.0} -- the sword's mesh template (bridge 2026-12-04)
+-- step 144: turn about the fist point (controller frame) so the handle runs through the curled fingers, not across the palm
+T20.FS_HAND_FIX = {Pitch = 50.0, Yaw = 0.0, Roll = 0.0} -- fake run 2026-12-05: fist axis measured ~65 deg; 50 = the diagonal sword grip (blade ~27 deg ahead of the fist)
+T20.FS_HAND_SHIFT = {4.0, -0.8, 6.7} -- cm, controller frame, after the turn: the handle's middle into the fist centre
+T20.fsTpl, T20.fsLogged, T20.fsErr, T20.fsActive = {}, {}, nil, {}
+-- step 145 (players: long weapons held too far up the shaft, losing reach): slide them forward so at most FS_MAX_BACK cm
+-- stays behind the fist. Sweep 2026-12-05: spears/polearms had 25-47% of their length (up to ~70 cm) behind the hand.
+T20.FS_FIST = {10.0, 1.3, 0.0} -- cm, controller frame: the closed fist's centre (hand bones, fake run 2026-12-05)
+T20.FS_MAX_BACK, T20.FS_SLIDE_MIN_LEN, T20.FS_SLIDE_MAX_OFF = 20.0, 90.0, 10.0
+-- step 146 (user: punch blades not at the right angle for attacking): fist weapons keep their saved grip turned about the
+-- fist so the blade continues the wrist -> knuckle line (fake run 2026-12-05: saved head pitch 12 / yaw -3, knuckle line 5 / 27)
+T20.FS_FIST_FIX = {Pitch = -7.0, Yaw = 30.0, Roll = 0.0}
+-- step 147 (user: blades face sideways; the edge should face forward, players twist the hand for side cuts): turn every
+-- melee weapon about the sword's blade axis through the grip point (degrees, right-handed about the blade direction)
+T20.FS_EDGE_ROLL = -90.0 -- fake run 2026-12-05: single-sided heads (axes, picks) turn from the left to the front
+T20.fsBox = {}
+function T20.fsSlide(id, att, rot, loc, s)
+	local b = T20.fsBox[id]
+	if b == nil then
+		b = false
+		local a = att.StaticMesh or att.SkeletalMesh
+		if a ~= nil then
+			local bb = a:GetBounds()
+			if bb ~= nil then b = {{bb.Origin.X, bb.Origin.Y, bb.Origin.Z}, {bb.BoxExtent.X, bb.BoxExtent.Y, bb.BoxExtent.Z}} end
+		end
+		T20.fsBox[id] = b
+	end
+	if b == false then return loc, 0 end
+	-- fist weapons (punch blades, claws): the flat game's hand pose differs, so flat seat turns them sideways; an elongated
+	-- mesh whose long axis lands > 45 deg off the sword's keeps its saved grip (sweep 2026-12-05: 3 weapons, ~90 deg off)
+	local d, q = T20.grip.longAxis(rot, b[2])
+	if q >= 1.5 then
+		local refO = T20.fsRefRot
+		local r = T20.grip.rotate(T20.FS_HAND_FIX, T20.grip.rotMatrix(refO.Pitch, refO.Yaw, refO.Roll)[2])
+		if math.abs(d[1] * r[1] + d[2] * r[2] + d[3] * r[3]) < 0.707 then return nil, 0 end
+	end
+	return T20.grip.buttSlide(rot, loc, s, b[1], b[2], T20.FS_FIST, T20.FS_MAX_BACK, T20.FS_SLIDE_MIN_LEN, T20.FS_SLIDE_MAX_OFF)
+end
+function T20.flatSeatFor(att, sc, l0, r0)
+	-- the weapon visuals actor owning the mesh (on a switch the attach runs before pawn.CurrentInHandWeapon changes)
+	local pawn = api:get_local_pawn(0)
+	local v = att:GetOwner()
+	local w = v ~= nil and v.Script or nil
+	if pawn == nil or w == nil or w.get_address == nil then return nil end
+	local dv = pawn.Daggervisuals
+	if dv ~= nil and dv:get_address() == v:get_address() then return nil end -- the left-hand knife
+	local id = attachments.getAttachmentIDFromAttachment(att)
+	if id == nil then return nil end -- step 144: the reference sword too (FS_HAND_FIX turns it; flatSeat leaves it unchanged)
+	T20.agLoad()
+	local e = T20.agKnown[T20.AG_REF_ID]
+	if e == nil or type(e.rotation) ~= "table" or type(e.location) ~= "table" then return nil end
+	local t = T20.fsTpl[id]
+	if t == nil then
+		t = false
+		if not T20.agIsRanged(w) then
+			local cf = (v:get_class():get_full_name():gsub("^%S+ ", ""))
+			local tpl = api:find_uobject(att:get_class():get_fname():to_string() .. " " .. cf .. "." .. att:get_fname():to_string() .. "_GEN_VARIABLE")
+			if tpl ~= nil then
+				local l, r, s3 = tpl.RelativeLocation, tpl.RelativeRotation, tpl.RelativeScale3D
+				if s3.X > 0.01 then t = {rot = {Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll}, loc = {l.X, l.Y, l.Z}, s = s3.X} end
+			end
+		end
+		T20.fsTpl[id] = t
+	end
+	if t == false then return nil end
+	local refO = {rot = {Pitch = e.rotation[1], Yaw = e.rotation[2], Roll = e.rotation[3]}, loc = e.location,
+		s = type(e.scale) == "table" and e.scale[1] or 1.0}
+	local s = (sc ~= nil and sc.X ~= nil and sc.X > 0.01) and sc.X or t.s
+	local rot, loc = T20.grip.flatSeat(refO, T20.FS_REF_TPL, t, s)
+	local gp = T20.grip.gripPoint(refO, T20.FS_REF_TPL)
+	rot, loc = T20.grip.pivot(rot, loc, gp, T20.FS_HAND_FIX)
+	if T20.FS_EDGE_ROLL ~= 0 then
+		local ba = T20.grip.rotate(T20.FS_HAND_FIX, T20.grip.rotMatrix(refO.rot.Pitch, refO.rot.Yaw, refO.rot.Roll)[2])
+		rot, loc = T20.grip.pivot(rot, loc, gp, T20.grip.axisRot(ba, T20.FS_EDGE_ROLL))
+	end
+	local sh = T20.FS_HAND_SHIFT
+	loc = {loc[1] + sh[1], loc[2] + sh[2], loc[3] + sh[3]}
+	if math.abs(loc[1]) + math.abs(loc[2]) + math.abs(loc[3]) > 150 then return nil end -- template not under the root: keep the entry
+	T20.fsRefRot = refO.rot
+	local okS, sl, k = pcall(T20.fsSlide, id, att, rot, loc, s)
+	if okS and sl == nil then
+		if l0 == nil or r0 == nil then return nil end
+		local fr, fl = T20.grip.pivot({Pitch = r0.Pitch, Yaw = r0.Yaw, Roll = r0.Roll}, {l0.X, l0.Y, l0.Z}, T20.FS_FIST, T20.FS_FIST_FIX)
+		if not T20.fsLogged[id] then T20.fsLogged[id] = true uevr.params.functions.log_info("[GRIP] flat seat skipped (fist weapon, saved grip on the knuckle line): " .. id) end
+		return fr, fl
+	end
+	if okS then loc = sl else k = -1 end
+	if not T20.fsLogged[id] then
+		T20.fsLogged[id] = true
+		uevr.params.functions.log_info(string.format("[GRIP] flat seat %s: loc (%.1f,%.1f,%.1f) rot (%.1f,%.1f,%.1f) scale %.2f slide %.0f", id,
+			loc[1], loc[2], loc[3], rot.Pitch, rot.Yaw, rot.Roll, s, k or 0))
+	end
+	return rot, loc
+end
+-- step 148 (user: slide the hand along the shaft / change the weapon angle; flow from bldbrne-vr grip_adjust.h,
+-- AGPL-3.0): hold X, press A, hold both GA_HOLD_S -> the held weapon freezes in the world (pulse); line the hand up with it; release X or
+-- A -> saved for that weapon (pulse; pose from GA_SETTLE_S before the release). Right trigger meanwhile = default grip.
+-- Trims per attachment id in qd_grip_trim.json, applied on top of the flat seat / saved grip (getAttachmentOffset).
+T20.GA_HOLD_S, T20.GA_SETTLE_S, T20.GA_MAX_S, T20.GA_MAX_CM = 1.2, 0.06, 60.0, 60.0
+T20.GA_A, T20.GA_X = XINPUT_GAMEPAD_A or 0x1000, XINPUT_GAMEPAD_X or 0x4000
+T20.ga = {phase = 0, t0 = 0, want = nil, map = {}, off = false, ring = {}, ri = 0, m = nil, id = nil, wl = nil, wr = nil, rtPrev = false}
+for i = 1, 16 do T20.ga.ring[i] = {t = -1, x = 0, y = 0, z = 0, p = 0, yw = 0, r = 0} end
+pcall(function()
+	local t = json.load_file("qd_grip_trim.json")
+	if type(t) ~= "table" then return end
+	for id, e in pairs(t) do
+		if type(id) == "string" and type(e) == "table" and type(e.rot) == "table" and type(e.loc) == "table" then
+			T20.ga.map[id] = {rot = {Pitch = e.rot.Pitch or 0, Yaw = e.rot.Yaw or 0, Roll = e.rot.Roll or 0}, loc = {e.loc[1] or 0, e.loc[2] or 0, e.loc[3] or 0}}
+		end
+	end
+end)
+function T20.gaTrim(att, rot, loc, l, r)
+	if T20.ga.off or configui.getValue("grip_adjust") == false then return nil end
+	local id = attachments.getAttachmentIDFromAttachment(att)
+	local tr = id ~= nil and T20.ga.map[id] or nil
+	if tr == nil then return nil end
+	if rot == nil then
+		if l == nil or r == nil then return nil end
+		rot, loc = {Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll}, {l.X, l.Y, l.Z}
+	end
+	return T20.grip.trimApply(rot, loc, tr)
+end
+function T20.gaLog(s) uevr.params.functions.log_info("[GRIPADJ] " .. s) end
+function T20.gaPulse() pcall(function() uevrUtils.triggerHapticVibration(Handed.Right, 0, 0.12, 120, 0.8) end) end
+function T20.gaSaveFile()
+	local ok, err = pcall(json.dump_file, "qd_grip_trim.json", T20.ga.map, 4)
+	if not ok then T20.gaLog("save error: " .. tostring(err)) end
+end
+-- early xinput callback (physical pad): the chord, the adjust, the release. Chord (user 2026-12-05) = hold X
+-- (interact), then press A (jump): ordered, so A first is a plain jump, and A never reaches the game once X is held
+-- (A+B risked using an item: B = use item). Not while X aims at an item or interacts (T20.xAimed / xGame, last frame).
+-- X / A (and the triggers while adjusting) never reach the game meanwhile.
+function T20.gaInput(g)
+	local G = T20.ga
+	local b = g.wButtons
+	local a, bb = (b & T20.GA_A) ~= 0, (b & T20.GA_X) ~= 0
+	if G.phase == 0 then
+		local xPrev, aPrev = G.xPrev, G.aPrev
+		G.xPrev, G.aPrev = bb, a
+		if not (a and bb and xPrev and not aPrev) or normalPlay ~= true or configui.getValue("grip_adjust") == false
+			or T20.xAimed == true or T20.xGame == true then return end
+		G.phase, G.t0 = 1, os.clock()
+	end
+	local now = os.clock()
+	if G.phase == 1 then
+		if not (a and bb) then G.phase = 3
+		elseif now - G.t0 >= T20.GA_HOLD_S then G.phase, G.t0, G.want, G.rtPrev = 2, now, "enter", g.bRightTrigger > 100 end
+	elseif G.phase == 2 then
+		local rt = g.bRightTrigger > 100
+		if rt and not G.rtPrev then G.phase, G.want = 3, "reset"
+		elseif not (a and bb) then G.phase, G.want = 3, "save"
+		elseif now - G.t0 > T20.GA_MAX_S then G.phase, G.want = 3, "cancel" end
+		G.rtPrev = rt
+	end
+	if G.phase >= 2 then
+		if G.phase == 3 and not a and not bb and g.bRightTrigger <= 100 then G.phase = 0 end
+		g.bRightTrigger, g.bLeftTrigger = 0, 0
+	elseif G.phase == 3 and not a and not bb then G.phase = 0 end
+	if G.phase == 0 then G.xPrev, G.aPrev = bb, a end
+	g.wButtons = b & ~(T20.GA_A | T20.GA_X)
+end
+function T20.gaEnter()
+	local G = T20.ga
+	local m = activeWeaponMesh
+	if m == nil or uevrUtils.getValid(m) == nil or m.AttachParent == nil
+		or not m.AttachParent:get_class():get_fname():to_string():find("MotionController", 1, true) then
+		if G.phase == 2 then G.phase = 3 end
+		T20.gaLog("no weapon in the right hand: not adjusting") return
+	end
+	local id = attachments.getAttachmentIDFromAttachment(m)
+	if id == nil then if G.phase == 2 then G.phase = 3 end T20.gaLog("weapon has no attachment id: not adjusting") return end
+	local wl, wr = m:K2_GetComponentLocation(), m:K2_GetComponentRotation()
+	G.wl, G.wr = {X = wl.X, Y = wl.Y, Z = wl.Z}, {Pitch = wr.Pitch, Yaw = wr.Yaw, Roll = wr.Roll}
+	G.m, G.id = m, id
+	for i = 1, 16 do G.ring[i].t = -1 end
+	T20.gaPulse()
+	T20.gaLog("adjusting " .. id)
+end
+function T20.gaEnd(save)
+	local G = T20.ga
+	local m, id = G.m, G.id
+	G.m, G.id = nil, nil
+	if m == nil then return end
+	if save then
+		local now, e = os.clock(), nil
+		for k = 0, 15 do -- newest snapshot at least GA_SETTLE_S old (the release itself jerks the hand)
+			local c = G.ring[(G.ri - 1 - k) % 16 + 1]
+			if c.t >= 0 and now - c.t >= T20.GA_SETTLE_S then e = c break end
+		end
+		if e == nil then T20.gaLog("released too soon: not saved") save = false
+		else
+			G.off = true
+			local okB, bl, br = pcall(attachments.getAttachmentOffset, m)
+			G.off = false
+			if okB and bl ~= nil then
+				local tr, capped = T20.grip.trimFrom({Pitch = br.Pitch, Yaw = br.Yaw, Roll = br.Roll}, {bl.X, bl.Y, bl.Z},
+					{Pitch = e.p, Yaw = e.yw, Roll = e.r}, {e.x, e.y, e.z}, T20.GA_MAX_CM)
+				G.map[id] = tr
+				T20.gaSaveFile()
+				T20.gaLog(string.format("saved %s: turn %.1f %.1f %.1f, shift %.1f %.1f %.1f cm%s", id, tr.rot.Pitch, tr.rot.Yaw,
+					tr.rot.Roll, tr.loc[1], tr.loc[2], tr.loc[3], capped and " (capped)" or ""))
+			else T20.gaLog("base grip unavailable: not saved") save = false end
+		end
+	else T20.gaLog("cancelled") end
+	T20.fsReseat()
+	if save then T20.gaPulse() end
+end
+function T20.gaReset()
+	local G = T20.ga
+	local id = G.id
+	G.m, G.id = nil, nil
+	if id ~= nil and G.map[id] ~= nil then G.map[id] = nil T20.gaSaveFile() end
+	T20.gaLog("default grip" .. (id and (" for " .. id) or ""))
+	T20.fsReseat()
+	T20.gaPulse()
+end
+function T20.gaTick() -- post engine tick: requests from the input callback, then the freeze
+	local G = T20.ga
+	local w = G.want
+	if w ~= nil then
+		G.want = nil
+		if w == "enter" then T20.gaEnter() elseif w == "save" then T20.gaEnd(true) elseif w == "reset" then T20.gaReset() else T20.gaEnd(false) end
+	end
+	local m = G.m
+	if m == nil then return end
+	if normalPlay ~= true or m ~= activeWeaponMesh or uevrUtils.getValid(m) == nil then T20.gaEnd(false) if G.phase == 2 then G.phase = 3 end return end
+	m:K2_SetWorldLocationAndRotation(G.wl, G.wr, false, empty_hitresult, false)
+	local rl, rr = m.RelativeLocation, m.RelativeRotation
+	G.ri = G.ri % 16 + 1
+	local c = G.ring[G.ri]
+	c.t, c.x, c.y, c.z, c.p, c.yw, c.r = os.clock(), rl.X, rl.Y, rl.Z, rr.Pitch, rr.Yaw, rr.Roll
+end
+uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
+	local ok, err = pcall(T20.gaTick)
+	if not ok and not T20.ga.tickErr then T20.ga.tickErr = true T20.gaLog("tick error: " .. tostring(err)) end
+end)
+T20.fsGet = attachments.getAttachmentOffset
+attachments.getAttachmentOffset = function(att)
+	local l, r, s = T20.fsGet(att)
+	if att == nil then return l, r, s end
+	local rot, loc
+	if configui.getValue("flat_weapon_grip") ~= false then
+		local ok, fr, fl = pcall(T20.flatSeatFor, att, s, l, r)
+		if ok and fr ~= nil then rot, loc = fr, fl end
+		if not ok and T20.fsErr == nil then T20.fsErr = tostring(fr) uevr.params.functions.log_info("[GRIP] flat seat error: " .. T20.fsErr) end
+	end
+	local okT, tr, tl = pcall(T20.gaTrim, att, rot, loc, l, r) -- step 148: the player's per-weapon grip adjust
+	if okT and tr ~= nil then rot, loc = tr, tl end
+	if not okT and T20.ga.err == nil then T20.ga.err = tostring(tr) uevr.params.functions.log_info("[GRIPADJ] trim error: " .. T20.ga.err) end
+	if rot ~= nil then
+		local id = attachments.getAttachmentIDFromAttachment(att)
+		if id ~= nil then T20.fsActive[id] = loc end
+		return uevrUtils.vector(loc[1], loc[2], loc[3]), uevrUtils.rotator(rot.Pitch, rot.Yaw, rot.Roll), s
+	end
+	return l, r, s
+end
+T20.fsSet = attachments.setAttachmentOffset
+attachments.setAttachmentOffset = function(id, location, rotation, scale)
+	local a = id ~= nil and T20.fsActive[id] or nil
+	if a ~= nil and location ~= nil then
+		local ok, same = pcall(function()
+			return math.abs(location.X - a[1]) < 0.01 and math.abs(location.Y - a[2]) < 0.01 and math.abs(location.Z - a[3]) < 0.01
+		end)
+		if ok and same then return T20.fsSet(id, nil, nil, scale) end -- our own value echoed back: keep the saved grip
+		T20.fsActive[id] = nil -- a real change (dev tuning): pass it through
+	end
+	return T20.fsSet(id, location, rotation, scale)
+end
+function T20.fsReseat() -- re-seat the held weapon now (a weapon switch may reuse the attached mesh)
+	local ok, err = pcall(function()
+		local m = activeWeaponMesh
+		if m == nil or uevrUtils.getValid(m) == nil or m.AttachParent == nil then return end
+		if not m.AttachParent:get_class():get_fname():to_string():find("MotionController", 1, true) then return end
+		local l, r = attachments.getAttachmentOffset(m)
+		m:K2_SetRelativeLocation(l, false, empty_hitresult, false)
+		m:K2_SetRelativeRotation(r, false, empty_hitresult, false)
+	end)
+	if not ok then uevr.params.functions.log_info("[GRIP] flat seat toggle error: " .. tostring(err)) end
+end
+configui.onUpdate("flat_weapon_grip", function() T20.fsReseat() end)
+configui.onUpdate("grip_adjust", function() T20.fsReseat() end) -- step 148
+configui.onUpdate("grip_adjust_reset", function()
+	T20.ga.map = {}
+	T20.gaSaveFile()
+	T20.gaLog("all adjusted grips reset")
+	T20.fsReseat()
+end)
 
 attachments.registerOnGripUpdateCallback(function()
 	if isInCutScene() or isInSaveMenu() or isInShopMenu() or isInInventoryMenu() or normalPlay == false then return nil end
@@ -1820,6 +2119,7 @@ function checkMeleeSwing(delta)
 	meleeRelease(delta)
 	l2StabRelease(delta)
 	if configui.getValue("6dof_right") ~= true then hitWinClose("motion off") return end
+	if T20.ga.phase ~= 0 then hitWinClose("grip adjust") return end -- step 148: moving the hand to re-grip is not a swing
 
 	local speedSetting = configui.getValue("motion_swing_speed")
 	if speedSetting ~= nil then swingDetector.fireSpeed = speedSetting end
@@ -4151,6 +4451,10 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
 		if not okF and not T20.fingerfitErr then T20.fingerfitErr = true uevr.params.functions.log_info("[FIT] error: " .. tostring(errF)) end
 	end
 	if T20.itemview ~= nil then pcall(T20.itemview.tick, delta) end -- step 137
+	do -- step 143: secret wall buzz
+		local okW, errW = pcall(T20.wallBuzzTick, delta, regularPlayLast == true and configui.getValue("secret_wall_buzz") == true)
+		if not okW and not T20.wbErr then T20.wbErr = true uevr.params.functions.log_info("[LEVER] wall buzz error: " .. tostring(errW)) end
+	end
 	if T20.gunfix ~= nil then pcall(T20.gunfix.tick) end -- step 138
 	if T20.statusfx ~= nil then -- step 122e: off in menus/pause (widgets restored, camera reset)
 		local okF, errF = pcall(T20.statusfx.tick, delta, regularPlayLast == true and configui.getValue("status_fx_eyes") ~= false, configui.getValue("status_fx_mode"))
@@ -4500,6 +4804,74 @@ function T20.wallTry()
 	local okI, errI = pcall(function() best:Interact(pawn) end)
 	uevr.params.functions.log_info(string.format("[LEVER] left-hand interact %s at %.0f cm ok=%s %s", cn, bestT, tostring(okI), okI and "" or tostring(errI)))
 	return okI
+end
+-- step 143 (user 2026-12-04): option secret_wall_buzz. Soft left-hand pulses while the left controller is within
+-- WB.NEAR_CM of an unopened secret wall's InteractBox (a ~50 cm slab on the wall face) and the wall opens from where the
+-- player stands (GetInteractInfo, the side check wallTry uses; it does not test distance). Candidates (not Opened, within
+-- SCAN_CM of the pawn) refreshed every SCAN_S, the hand tested every POLL_S, the side check cached per wall for SIDE_S.
+T20.wb = { POLL_S = 0.1, SCAN_S = 2.0, SCAN_CM = 800.0, NEAR_CM = 15.0, PULSE_S = 0.5, SIDE_S = 1.0, AMP_IN = 0.6, AMP_NEAR = 0.35,
+	t = 0.0, scanT = 99.0, pulseT = 99.0, list = {}, n = 0, side = {}, sideT = {}, logged = {}, o1 = {}, o2 = {}, o3 = {}, pl = nil, hp = nil }
+function T20.wbScanOne(a) -- adds a to the candidate list when unopened and near the pawn (T20.wb.pl)
+	local W = T20.wb
+	if a.Opened == true or a.InteractBox == nil then return end
+	local l, pl, R = a:K2_GetActorLocation(), W.pl, W.SCAN_CM
+	if math.abs(l.X - pl.X) > R or math.abs(l.Y - pl.Y) > R or math.abs(l.Z - pl.Z) > R then return end
+	W.n = W.n + 1
+	W.list[W.n] = a
+end
+function T20.wbDist(a) -- cm from the left hand (T20.wb.hp) to a's InteractBox, 0 inside; nil when opened
+	if a.Opened == true then return nil end
+	local b = a.InteractBox
+	local lp = kismet_math_library:InverseTransformLocation(b:K2_GetComponentToWorld(), T20.wb.hp)
+	local e, sc = b.BoxExtent, b:K2_GetComponentScale()
+	local dx = math.max(math.abs(lp.X) - e.X, 0.0) * math.abs(sc.X)
+	local dy = math.max(math.abs(lp.Y) - e.Y, 0.0) * math.abs(sc.Y)
+	local dz = math.max(math.abs(lp.Z) - e.Z, 0.0) * math.abs(sc.Z)
+	return math.sqrt(dx * dx + dy * dy + dz * dz)
+end
+function T20.wbSide(a, pawn) local W = T20.wb a:GetInteractInfo(pawn, W.o1, W.o2, W.o3) end
+function T20.wallBuzzTick(dt, on)
+	local W = T20.wb
+	if not on then W.n, W.scanT = 0, 99.0 return end
+	dt = dt or 0.0
+	W.t, W.scanT, W.pulseT = W.t + dt, W.scanT + dt, W.pulseT + dt
+	if W.t < W.POLL_S then return end
+	W.t = 0.0
+	local pawn = api:get_local_pawn(0)
+	if pawn == nil then return end
+	if W.scanT >= W.SCAN_S then
+		W.scanT = 0.0
+		if W.cls == nil then W.cls = api:find_uobject(T20.WALL_CLASS) end
+		local old = W.n
+		W.n, W.pl = 0, pawn:K2_GetActorLocation()
+		if W.cls ~= nil then
+			for _, a in ipairs(UEVR_UObjectHook.get_objects_by_class(W.cls, false) or {}) do pcall(T20.wbScanOne, a) end
+		end
+		for i = W.n + 1, old do W.list[i] = nil end
+	end
+	if W.n == 0 then return end
+	local ctrl = controllers.getController(0, true) or controllers.getController(0)
+	if ctrl == nil then return end
+	W.hp = ctrl:K2_GetComponentLocation()
+	local best, bestD = nil, 1e9
+	for i = 1, W.n do
+		local ok, d = pcall(T20.wbDist, W.list[i])
+		if ok and d ~= nil and d < bestD then best, bestD = W.list[i], d end
+	end
+	if best == nil or bestD > W.NEAR_CM then return end
+	local key, now = best:get_address(), os.clock()
+	if W.sideT[key] == nil or now - W.sideT[key] > W.SIDE_S then
+		W.o1.result = nil
+		pcall(T20.wbSide, best, pawn)
+		W.side[key], W.sideT[key] = W.o1.result ~= false, now
+	end
+	if not W.side[key] or W.pulseT < W.PULSE_S then return end
+	W.pulseT = 0.0
+	uevrUtils.triggerHapticVibration(Handed.Left, 0, 0.06, 160, bestD <= 0.0 and W.AMP_IN or W.AMP_NEAR)
+	if not W.logged[key] then
+		W.logged[key] = true
+		uevr.params.functions.log_info(string.format("[LEVER] secret wall buzz: left hand %.0f cm from its interact box", bestD))
+	end
 end
 function canInteract()
 	local playerController = uevr.api:get_player_controller(0)
@@ -4981,6 +5353,7 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
 	end
 	if inputIndex ~= nil and user_index ~= inputIndex then return end -- skip the 2nd, all-zero call (see main callback)
 	pcall(T20.physCapture, state.Gamepad)
+	pcall(T20.gaInput, state.Gamepad) -- step 148: grip adjust chord
 	if T20.shoulder ~= nil then pcall(T20.shoulder.onXInput, state) end
 	if T20.belt ~= nil then pcall(T20.belt.onXInput, state) end
 	local okM, errM = pcall(T20.remap, state)

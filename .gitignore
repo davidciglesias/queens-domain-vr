@@ -51,3 +51,4 @@ RESTORE_REAL_HEADSET.cmd
 
 # Release builds (zip output)
 dist/
+weapon_sheets/

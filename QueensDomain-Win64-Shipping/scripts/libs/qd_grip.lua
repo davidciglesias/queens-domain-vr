@@ -156,4 +156,108 @@ function M.pickupHold(origin, extent, opts)
 	return rot, loc, sc, {axis = AX[a], thin = AX[t], size = size, scaled = sc ~= s0}
 end
 
+-- step 142 (user 2026-12-04: clubs / shields held far from where the flat game holds them; shorter reach): the flat game
+-- puts every weapon's visuals root on the arms' Weapon_R bone (same bone pose relative to Hand_R for every weapon) and the
+-- held mesh at its Blueprint template transform T under that root. The reference weapon's VR grip (the user's tuned sword)
+-- gives the bone's place in the controller frame: its rotation R(refO) * inverse R(refT), its origin = the reference mesh
+-- point that sits on the bone (refT inverted at the origin) under refO. Any weapon then gets rotation R(refO) R(refT)^-1
+-- R(T) and the location that puts its own bone point there at its own scale sW (default T.s): held like in the flat game,
+-- the reference itself unchanged. Transforms: {rot = {Pitch, Yaw, Roll}, loc = {x, y, z}, s = uniform scale};
+-- p_parent = loc + R(rot) * (s * p). Returns rot, loc ({x, y, z}), sW.
+local function invRot(m, v) return {dot(m[1], v), dot(m[2], v), dot(m[3], v)} end
+local function bonePoint(m, t) return scale(invRot(m, {-t.loc[1], -t.loc[2], -t.loc[3]}), 1 / t.s) end -- mesh point on the bone
+function M.flatSeat(refO, refT, T, sW)
+	sW = sW or T.s
+	local mS, mT = M.rotMatrix(refT.rot.Pitch, refT.rot.Yaw, refT.rot.Roll), M.rotMatrix(T.rot.Pitch, T.rot.Yaw, T.rot.Roll)
+	local rows = {}
+	for i = 1, 3 do rows[i] = M.rotate(refO.rot, invRot(mS, mT[i])) end -- local axis i: through T, inverse refT, refO
+	local rot = M.matToRot(rows)
+	local P = M.gripPoint(refO, refT)
+	local b = M.rotate(rot, scale(bonePoint(mT, T), sW))
+	return rot, {P[1] - b[1], P[2] - b[2], P[3] - b[3]}, sW
+end
+
+-- The bone's place in the controller frame (the point every flat-seated weapon shares).
+function M.gripPoint(refO, refT)
+	local mS = M.rotMatrix(refT.rot.Pitch, refT.rot.Yaw, refT.rot.Roll)
+	local a = M.rotate(refO.rot, scale(bonePoint(mS, refT), refO.s))
+	return {refO.loc[1] + a[1], refO.loc[2] + a[2], refO.loc[3] + a[3]}
+end
+
+-- step 144 (players: the weapon crosses the palm instead of running through the fist): turn a placement (rot, loc =
+-- {x, y, z} in the controller frame) by rotator Q, expressed in the controller frame, about the point P. Q zero = unchanged.
+function M.pivot(rot, loc, P, Q)
+	if Q.Pitch == 0 and Q.Yaw == 0 and Q.Roll == 0 then return rot, loc end
+	local m = M.rotMatrix(rot.Pitch, rot.Yaw, rot.Roll)
+	local rows = {M.rotate(Q, m[1]), M.rotate(Q, m[2]), M.rotate(Q, m[3])}
+	local d = M.rotate(Q, {loc[1] - P[1], loc[2] - P[2], loc[3] - P[3]})
+	return M.matToRot(rows), {P[1] + d[1], P[2] + d[2], P[3] + d[3]}
+end
+
+-- step 147 (user: blades face sideways; the edge should face forward): the rotator turning by deg degrees about the
+-- unit axis k (right-handed in the parent frame), for M.pivot.
+function M.axisRot(k, d)
+	local c, sn = math.cos(rad(d)), math.sin(rad(d))
+	local function r(v)
+		return add3(scale(v, c), scale(cross(k, v), sn), scale(k, dot(k, v) * (1 - c)))
+	end
+	return M.matToRot({r({1, 0, 0}), r({0, 1, 0}), r({0, 0, 1})})
+end
+
+-- step 145 (players: long weapons held too far up the shaft, losing reach): slide a placement along the mesh's longest
+-- bounds axis, toward its far end, so at most maxBack cm of it stays behind the fist point F (controller frame). Only
+-- for meshes at least minLen cm long whose long axis passes within maxOff cm of F. origin/extent = local bounds
+-- ({x, y, z}), s = mesh scale. Returns the new loc and the slide in cm (0 = unchanged).
+function M.buttSlide(rot, loc, s, origin, extent, F, maxBack, minLen, maxOff)
+	local ax, ex = 1, extent[1]
+	if extent[2] > ex then ax, ex = 2, extent[2] end
+	if extent[3] > ex then ax, ex = 3, extent[3] end
+	local half = ex * s
+	if 2 * half < minLen then return loc, 0 end
+	local d = M.rotMatrix(rot.Pitch, rot.Yaw, rot.Roll)[ax]
+	local c = M.rotate(rot, scale(origin, s))
+	local v = {F[1] - loc[1] - c[1], F[2] - loc[2] - c[2], F[3] - loc[3] - c[3]}
+	local t = dot(v, d)
+	local p = {v[1] - t * d[1], v[2] - t * d[2], v[3] - t * d[3]}
+	if dot(p, p) > maxOff * maxOff then return loc, 0 end
+	local back = half - math.abs(t)
+	if back <= maxBack then return loc, 0 end
+	local k = (back - maxBack) * (t > 0 and -1 or 1) -- toward the end away from the fist
+	return {loc[1] + d[1] * k, loc[2] + d[2] * k, loc[3] + d[3] * k}, back - maxBack
+end
+
+-- step 145: the mesh's longest bounds axis in the parent frame and how elongated it is (longest / second extent).
+function M.longAxis(rot, extent)
+	local ax, ex = 1, extent[1]
+	if extent[2] > ex then ax, ex = 2, extent[2] end
+	if extent[3] > ex then ax, ex = 3, extent[3] end
+	local second = 0
+	for i = 1, 3 do if i ~= ax and extent[i] > second then second = extent[i] end end
+	return M.rotMatrix(rot.Pitch, rot.Yaw, rot.Roll)[ax], second > 1e-6 and ex / second or 1e9
+end
+
+-- step 148 (user: slide the hand along the shaft and change the weapon angle; idea from bldbrne-vr grip_adjust.h,
+-- AGPL-3.0): a per-weapon trim {rot = rotator, loc = {x, y, z}} applied on top of a placement in the controller frame:
+-- rot' = Q * rot, loc' = Q * loc + t. trimApply = identity for a zero trim.
+function M.trimApply(rot, loc, trim)
+	local r, l = M.pivot(rot, loc, {0, 0, 0}, trim.rot)
+	return r, {l[1] + trim.loc[1], l[2] + trim.loc[2], l[3] + trim.loc[3]}
+end
+
+-- The trim that turns placement (baseRot, baseLoc) into (newRot, newLoc); the translation is capped at maxCm
+-- (nil = no cap) so a release mid-walk cannot fling the weapon away. Returns {rot, loc} and whether it was capped.
+function M.trimFrom(baseRot, baseLoc, newRot, newLoc, maxCm)
+	local B = M.rotMatrix(baseRot.Pitch, baseRot.Yaw, baseRot.Roll)
+	local N = M.rotMatrix(newRot.Pitch, newRot.Yaw, newRot.Roll)
+	local rows = {}
+	for j = 1, 3 do rows[j] = add3(scale(N[1], B[1][j]), scale(N[2], B[2][j]), scale(N[3], B[3][j])) end -- Q e_j
+	local q = M.matToRot(rows)
+	local b = M.rotate(q, baseLoc)
+	local t = {newLoc[1] - b[1], newLoc[2] - b[2], newLoc[3] - b[3]}
+	local len = math.sqrt(dot(t, t))
+	local capped = maxCm ~= nil and len > maxCm
+	if capped then t = scale(t, maxCm / len) end
+	return {rot = q, loc = t}, capped
+end
+
 return M
