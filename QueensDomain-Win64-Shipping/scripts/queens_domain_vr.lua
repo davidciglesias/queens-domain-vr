@@ -557,6 +557,8 @@ pcall(function()
 		{ "=== Inventory ===", { "inv_shortcut" } },
 		{ "=== Healing items ===", { "heal_spot", "#Elbow heals (left and right)", "heal_er_fwd", "heal_er_out", "heal_er_up" } },
 		{ "=== Items shown in front of you ===", { "item_view_cm" } },
+		{ "=== Weapon grip ===", { "grip_adjust", "grip_adjust_reset" } }, -- r0.2.0: were under Developer (no group)
+		{ "=== Secret walls ===", { "secret_wall_buzz" } }, -- r0.2.0 (user: was hidden under Advanced)
 		{ "=== Arm HUDs ===", { "#Left arm HUD (health etc., lower arm by the glove)", "arm_hud_lf_x", "arm_hud_lf_y", "arm_hud_lf_z", "arm_hud_lf_pitch", "arm_hud_lf_yaw", "arm_hud_lf_roll",
 			"#Right charge strip (lower arm by the glove)", "arm_hud_rf_x", "arm_hud_rf_y", "arm_hud_rf_z", "arm_hud_rf_pitch", "arm_hud_rf_yaw", "arm_hud_rf_roll" } },
 		{ "=== Status effects ===", { "status_fx_mode", "status_acc_icons", "#Accessories under the forearm", "acc_nudge_out", "acc_nudge_elbow", "acc_nudge_across" } },
@@ -4364,6 +4366,7 @@ function applyNormalModeSettings(delta)
 		-- test 20: no extra buzz when pickup_assist already ticked for its own target
 		if not interactBuzzed and (currentAvailablePickable == nil or configui.getValue("pickup_assist") == false) then
 			uevrUtils.triggerHapticVibration(Handed.Left, 0, 0.3, 300, 0.6) --quick buzz on first time an item is available to pickup
+			pcall(function() uevr.params.functions.log_info("[BUZZ] left: something to interact with in reach") end) -- r0.2.0: user left buzz on kills
 		end
 		interactBuzzed = true
 	else
@@ -6485,7 +6488,8 @@ function handleLeftHandPickables()
 	if bestTarget~= nil then
 		print("best pickable", bestTarget:get_full_name())
 		if bestTarget ~= currentAvailablePickable then
-			uevrUtils.triggerHapticVibration(Handed.Left, 0, 0.1, 300, 0.6) --quick buzz on first time an item is available to pickup				
+			uevrUtils.triggerHapticVibration(Handed.Left, 0, 0.1, 300, 0.6) --quick buzz on first time an item is available to pickup
+			pcall(function() uevr.params.functions.log_info("[BUZZ] left: new pickup target") end) -- r0.2.0: user left buzz on kills
 		end
 	end
 	currentAvailablePickable = bestTarget

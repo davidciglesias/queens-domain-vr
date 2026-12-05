@@ -445,6 +445,7 @@ function M.tick(dt, active)
 	if count ~= S.count then
 		if M.gained(S.count, count) then
 			pcall(D.uevrUtils.triggerHapticVibration, Handed.Left, 0, 0.03, 150, 0.3)
+			log("[BUZZ] left: knife charge back")
 		end
 		log("charges " .. tostring(count))
 		S.count = count
