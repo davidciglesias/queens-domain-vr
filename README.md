@@ -1,7 +1,7 @@
 # Queen's Domain VR
 
 An unofficial VR mod for Queen's Domain, running through [UEVR](https://github.com/praydog/UEVR).
-Version 0.2.0.
+Version 0.2.1.
 
 ## Features
 
@@ -10,7 +10,7 @@ Version 0.2.0.
 - A belt at the waist holding consumables, with the weakest owned healer pinned for quick use.
 - Throwables and finger knives: open the left hand to carry knives.
 - Arm-mounted HUD panels that follow the hand, and IK arms that track the controllers.
-- Melee weapons held by the handle, through the closed fist like a real grip with the edge facing forward (long weapons near the end of the shaft, for full reach; punch blades in line with the knuckles); hold X then press A (keep both held) to re-grip any held weapon your own way (slide along the shaft, turn the angle), saved per weapon; an optional left-hand buzz near secret walls you can open.
+- Melee weapons held by the handle, through the closed fist like a real grip with the edge facing forward (long weapons near the end of the shaft, for full reach; punch blades in line with the knuckles); hold X then press A (keep both held) to re-grip any held weapon your own way (slide your hand along the shaft, twist to turn the weapon in your fist, e.g. a hammer head to the side), saved per weapon; a left-hand buzz near secret walls you can open.
 - Left-hand aim, a higher-contrast crosshair, and an optional black background behind menus.
 - A grouped options panel for toggling the above.
 
@@ -49,8 +49,9 @@ Bindings, edit the game's binding, and bind as clicks:
 
 Save the binding. If a button stops working later, check it again: a Steam update can replace the game's binding.
 
-If the status screen opens on its own, check that nothing binds **A Button Touch Left** to a touch input, or untick
-"Open the status screen with View / Back" under Inventory in the mod's panel.
+The View button only opens the status screen after you tick "Open the status screen with View / Back" under
+Inventory in the mod's panel (off by default). If it then opens on its own, check that nothing binds
+**A Button Touch Left** to a touch input.
 
 Building from source: the repository holds only the mod's own scripts; the libraries come from the zip.
 
