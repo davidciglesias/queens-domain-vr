@@ -1005,6 +1005,7 @@ end
 M.itemModel = itemModel -- step 82: the 3D skin (libs/qd_belt3d.lua, M.skin) reads the same models
 M.skin = nil
 M.ctr = {x = 0.0, y = 0.0, z = 0.0, yaw = 0.0, t = -1.0} -- step 158: written every belt tick
+M.yawHoldT = -1.0 -- os.clock() until which the belt does not turn (set by qd_lantern while the left hand reaches for it)
 
 -- the card's 3D model follows its item; no model -> the icon shows instead
 local function setModel(slot)
@@ -1450,7 +1451,7 @@ function M.tick(dt)
 		local l, r = hands[1], hands[2]
 		local hy = nil
 		if l ~= nil and r ~= nil then hy = M.handsYaw(hp.X, hp.Y, hr.Yaw, l.X, l.Y, l.Z, r.X, r.Y, r.Z, hp.Z - drop) end
-		S.yaw = M.bodyYawStep(S.yaw, hr.Yaw, hy, dt)
+		if S.yaw == nil or os.clock() >= M.yawHoldT then S.yaw = M.bodyYawStep(S.yaw, hr.Yaw, hy, dt) end
 		if S.byLogT == nil or os.clock() > S.byLogT then
 			S.byLogT = os.clock() + 5.0
 			log(string.format("belt yaw %.0f head %.0f hands %s", S.yaw, hr.Yaw, hy ~= nil and string.format("%.0f", hy) or "-"))
@@ -1622,6 +1623,7 @@ function M.tick(dt)
 	S.atCardT = os.clock()
 	-- step 21: highlight the card a grip would take (bigger model, bright card) + haptic tick when it changes
 	local hl, hlHand = M.targetSlot(S.slots, S.n, hands, M.GRAB_CM, S.grab)
+	M.hlHand, M.hlT = (hl ~= nil) and hlHand or nil, os.clock() -- step 160: libs/qd_lever's reach grab yields to this hand
 	if hl ~= S.hl then
 		if hl ~= nil and hlHand ~= nil and S.grab == nil then
 			local hr = S.role[hl] == "heal" or S.role[hl] == "heal2" -- step 93/94: heal = double tap (blind grab)

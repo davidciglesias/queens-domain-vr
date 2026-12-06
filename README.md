@@ -1,7 +1,7 @@
 # Queen's Domain VR
 
 An unofficial VR mod for Queen's Domain, running through [UEVR](https://github.com/praydog/UEVR).
-Version 0.2.1.
+Version 0.2.2.
 
 ## Features
 
@@ -11,6 +11,8 @@ Version 0.2.1.
 - Throwables and finger knives: open the left hand to carry knives.
 - Arm-mounted HUD panels that follow the hand, and IK arms that track the controllers.
 - Melee weapons held by the handle, through the closed fist like a real grip with the edge facing forward (long weapons near the end of the shaft, for full reach; punch blades in line with the knuckles); hold X then press A (keep both held) to re-grip any held weapon your own way (slide your hand along the shaft, twist to turn the weapon in your fist, e.g. a hammer head to the side), saved per weapon; a left-hand buzz near secret walls you can open.
+- Levers pulled by hand: grab the handle and pull it over (floor levers flip side to side; push it back where the game allows).
+- The lantern hangs on your left hip while equipped, swinging as you move; take it in the left hand to carry its light.
 - Left-hand aim, a higher-contrast crosshair, and an optional black background behind menus.
 - A grouped options panel for toggling the above.
 

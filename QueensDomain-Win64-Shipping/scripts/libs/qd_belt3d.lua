@@ -15,7 +15,7 @@ M.MAT = "Material /Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial" -- 
 M.TAG = "qd_belt3d"
 M.HANG_CM = 8.0        -- model centre this far below the strap (M.HANG_UP false)
 M.HANG_UP = true       -- step 88 (user 2026-11-17): items stand above the ring (hanging below, the ring hid them)
-M.UP_GAP_CM = 2.0      -- gap between the strap top and the model's bottom when standing up
+M.UP_GAP_CM = -3.0     -- strap top to the model's bottom when standing up: -RING_H_CM = the model stands down through its loop (user 2026-12-06: +2 floated above it)
 M.RING_YAW = -92.0     -- deg: ring mesh turned about the vertical so its three loops sit under the three front items (user 2026-12-06; was 95 = behind). Traced 2026-12-06: unturned loop centres at 58/90/128 deg -> -34/-2/+36 vs items at -33/0/+33
 M.RING_H_CM = 3.0      -- belt strap height
 M.TILT_DEG = 35.0      -- front of the model leans up toward the eyes (option belt_3d_tilt)

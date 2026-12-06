@@ -39,7 +39,8 @@ M.SWING_MAX = math.rad(35.0)
 M.ACC_MAX = 3000.0    -- cm/s^2: tracking jumps clamp here
 M.SUB_S = 1.0 / 120.0
 M.EQUIP_S = 1.0
-M.GRAB_CM = 14.0      -- step 159: left hand this close to the lantern's middle takes it (tight: the last belt item is nearby)
+M.GRAB_CM = 14.0      -- step 159: left hand this close to the hanging lantern (cord or body) takes it
+M.FREEZE_CM = 35.0    -- left hand this close: the belt stops turning toward the hands, so the lantern stays put (user 2026-12-06)
 M.STALE_S = 0.5       -- no belt tick for this long: hide
 M.UTILS_CLASS = "Class /Script/QueensDomain.FS_SaveGameUtils"
 
@@ -94,10 +95,15 @@ function M.swingRot(yawDeg, af, as)
 	return LV.quatToRot(LV.quatMul(yx, yy, yz, yw, lx, ly, lz, lw))
 end
 
--- the hand is within GRAB_CM of the lantern's middle (half its height below the hook)
+-- squared distance from the hand to the hanging lantern: the vertical segment from the hook down its length
+function M.segDist2(hx, hy, hz, x, y, z, len)
+	local t = math.max(0.0, math.min(len, z - hz))
+	local dx, dy, dz = hx - x, hy - y, hz - (z - t)
+	return dx * dx + dy * dy + dz * dz
+end
+-- the hand is within GRAB_CM of the lantern (anywhere from the hook to the bottom: the body is the lower third)
 function M.inReach(hx, hy, hz, x, y, z, len)
-	local dx, dy, dz = hx - x, hy - y, hz - (z - len * 0.5)
-	return dx * dx + dy * dy + dz * dz <= M.GRAB_CM * M.GRAB_CM
+	return M.segDist2(hx, hy, hz, x, y, z, len) <= M.GRAB_CM * M.GRAB_CM
 end
 
 -- ===== UEVR adapter =====
@@ -304,6 +310,8 @@ function M.tick(dt, on)
 	if c ~= nil then
 		local h = c:K2_GetComponentLocation()
 		nr = M.inReach(h.X, h.Y, h.Z, x, y, z, S.len)
+		-- reaching for it: hold the belt's turn (it follows the hands' midpoint, which the left hand drags along)
+		if D.belt ~= nil and M.segDist2(h.X, h.Y, h.Z, x, y, z, S.len) <= M.FREEZE_CM * M.FREEZE_CM then D.belt.yawHoldT = os.clock() + 0.3 end
 	end
 	if nr and not S.nearPrev and os.clock() - S.reachT > 0.3 then S.reachT = os.clock() buzz(0.03, 120, 0.3) end
 	S.near, S.nearPrev = nr, nr

@@ -41,7 +41,10 @@ do -- geometry
 	check("grabDeg up half ok", m.grabDeg(c, 10, 0, 25) ~= nil)
 	check("grabDeg below hub refused while up", m.grabDeg(c, 10, 0, -25) == nil)
 	check("grabDeg below hub ok while down", m.grabDeg(lever(1.0), 10, 0, -25) ~= nil)
-	check("grabDeg far refused", m.grabDeg(c, 0, 0, 60) == nil)
+	check("grabDeg far refused", m.grabDeg(c, 0, 0, 40 + m.REACH_CM + 1) == nil)
+	check("grabDeg reach ok", m.grabDeg(c, 0, 0, 40 + m.REACH_CM - 1) ~= nil)
+	local nx, ny, nz = m.boxNearest(c, 100, 2, 10)
+	check("boxNearest clamps", near(nx, 40) and near(ny, 2) and near(nz, 10))
 end
 
 do -- pull down: follows the hand, ratchets, completes at the bottom
@@ -156,7 +159,7 @@ do -- no grab without an edge, off the box, or on a bad candidate
 	m.step(T, inp, out)
 	check("no edge no grab", not out.grabbed)
 	inp.hands[1].edge = true
-	inp.hands[1].x = 100
+	inp.hands[1].x = 40 + m.REACH_CM + 5
 	m.step(T, inp, out)
 	check("far no grab", not out.grabbed)
 	at(inp.hands[1], 10)
@@ -189,6 +192,25 @@ do -- floor lever: leans along ax (+X here) at rest, pulled over to the other si
 	inp.hands[1].edge = false
 	swing(T, inp, out, 1, -60, 60)
 	check("floor pushes back", out.completed and near(out.alpha, 0.0))
+end
+
+do -- reach grab: from 30 cm outside the box, the box point nearest the hand moves with the hand
+	local T, out = m.newTracker(), {}
+	local inp = { dt = 0.016, ok = true, cand = lever(0.0), hands = hands() }
+	local h = inp.hands[2]
+	h.x, h.y, h.z = 70, 0, 10 -- 30 cm off the box side, box point (40, 0, 10): ~76 deg
+	h.edge, h.down = true, true
+	m.step(T, inp, out)
+	check("reach grab", out.grabbed and out.holding)
+	h.edge = false
+	for d = 78, 176, 2 do at(h, d, 40) h.x = h.x + 30 m.step(T, inp, out) if not out.holding then break end end -- the arc, 30 cm out
+	check("reach pull completes", out.completed and near(out.alpha, 1.0))
+	T, out = m.newTracker(), {}
+	h.x, h.y, h.z, h.edge = 70, 0, 10, true
+	m.step(T, inp, out)
+	h.edge = false
+	for _ = 1, 10 do h.x = h.x + 4 m.step(T, inp, out) end
+	check("reach hold slips once the point leaves the box", out.ended == "slipped" or not out.holding)
 end
 
 do -- settle

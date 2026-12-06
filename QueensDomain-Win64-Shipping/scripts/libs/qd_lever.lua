@@ -10,7 +10,9 @@
 -- lever's hub drives that float: pull down to switch it, push back up where the game lets a lever go both ways.
 local M = {}
 
-M.GRAB_CM = 12.0     -- hand within this of the lever mesh's box grabs (or presses a switch)
+M.GRAB_CM = 12.0     -- hand within this of the lever mesh's box: on the lever (wins over belt / lantern grabs)
+M.REACH_CM = 40.0    -- step 160: reach grab up to this far off the box (reaching in, the lever's collision pushes the body
+                     -- back; user 2026-12-06): the hold drives the box point nearest the hand, moved by the hand
 M.SLIP_CM = 30.0     -- a held hand this far outside the box slips off
 M.MAX_SPEED = 600.0  -- cm/s: a held hand faster than this (+1 cm per frame) jumped (tracking glitch)
 M.MAX_DT = 0.10
@@ -49,11 +51,16 @@ function M.handDeg(c, x, y, z)
 	if r < M.MIN_RADIAL then return nil end
 	return math.deg(math.acos(math.max(-1.0, math.min(1.0, dz / r))))
 end
--- a grab here: hand near the box, on the handle's half (up while it is up, down while it is down); returns deg, dist
+-- the point of c's box nearest to a point (the point itself inside)
+function M.boxNearest(c, x, y, z)
+	return math.max(c.x0, math.min(c.x1, x)), math.max(c.y0, math.min(c.y1, y)), math.max(c.z0, math.min(c.z1, z))
+end
+-- a grab here: hand within REACH_CM of the box, its nearest box point on the handle's half (up while it is up, down
+-- while it is down); returns deg, dist
 function M.grabDeg(c, x, y, z)
 	local d = M.boxDist(c, x, y, z)
-	if d > M.GRAB_CM then return nil end
-	local deg = M.handDeg(c, x, y, z)
+	if d > M.REACH_CM then return nil end
+	local deg = M.handDeg(c, M.boxNearest(c, x, y, z))
 	if deg == nil then return nil end
 	if c.alpha < 0.5 then
 		if deg > M.GRAB_MAX_DEG then return nil end
@@ -89,10 +96,10 @@ function M.step(T, inp, out)
 		elseif not h.tracked then why = "tracking"
 		elseif not h.down then why = "released"
 		elseif len(h.x - T.qx, h.y - T.qy, h.z - T.qz) > M.MAX_SPEED * inp.dt + 1.0 then why = "jump"
-		elseif M.boxDist(c, h.x, h.y, h.z) > M.SLIP_CM then why = "slipped" end
+		elseif M.boxDist(c, h.x + T.ox, h.y + T.oy, h.z + T.oz) > M.SLIP_CM then why = "slipped" end
 		if why == nil then
 			T.qx, T.qy, T.qz = h.x, h.y, h.z
-			local deg = M.handDeg(c, h.x, h.y, h.z)
+			local deg = M.handDeg(c, h.x + T.ox, h.y + T.oy, h.z + T.oz) -- the grabbed point moves with the hand
 			if deg ~= nil then
 				local dir = (T.target > T.a0) and 1.0 or -1.0
 				T.u = math.max(0.0, math.min(1.0, dir * (deg - T.deg0) / T.room))
@@ -109,7 +116,7 @@ function M.step(T, inp, out)
 		out.ended = why
 		if why ~= nil or out.completed then T.active = 0 end
 	elseif ctx and M.valid(c) then
-		local best, bestD, bestDeg = 0, M.GRAB_CM, 0.0
+		local best, bestD, bestDeg = 0, M.REACH_CM, 0.0
 		for i = 1, 2 do
 			local h = inp.hands[i]
 			if h ~= nil and h.edge and h.tracked then
@@ -124,6 +131,8 @@ function M.step(T, inp, out)
 			T.room = (T.target > T.a0) and math.max(M.MIN_ROOM_DEG, (c.bottom or M.BOTTOM_DEG) - bestDeg)
 				or math.max(M.MIN_ROOM_DEG, bestDeg - (c.top or M.TOP_DEG))
 			T.qx, T.qy, T.qz = h.x, h.y, h.z
+			local nx, ny, nz = M.boxNearest(c, h.x, h.y, h.z)
+			T.ox, T.oy, T.oz = nx - h.x, ny - h.y, nz - h.z -- reach grab: hand to its box point (0 on the box)
 			out.grabbed = true
 			fill(T, out)
 		end
@@ -281,6 +290,14 @@ local function setAlpha(e, v)
 end
 local function restAlpha(e) pcall(setAlpha, e, e.alpha) end
 
+-- hand h (1 left) is on a belt item the grab would take, or (left) at the belt lantern
+M.lantern = nil -- libs/qd_lantern, set by the main script after its init
+local function yields(h)
+	local b = D.belt
+	if b ~= nil and b.hlHand == h and os.clock() - (b.hlT or -99.0) < 0.2 then return true end
+	local l = M.lantern
+	return h == 1 and l ~= nil and l.S ~= nil and l.S.near == true
+end
 local function handPos(i, h)
 	local ctrl = D.controllers.getController(i - 1, true) or D.controllers.getController(i - 1)
 	if ctrl == nil then h.tracked = false return end
@@ -353,8 +370,10 @@ function M.tick(dt, on)
 		local hh = inp.hands[h]
 		local nr = false
 		if cand ~= nil and S.held == nil and hh.tracked then
-			if cand.press then nr = M.boxDist(cand, hh.x, hh.y, hh.z) <= M.GRAB_CM
+			local d = M.boxDist(cand, hh.x, hh.y, hh.z)
+			if cand.press then nr = d <= M.REACH_CM
 			else nr = M.grabDeg(cand, hh.x, hh.y, hh.z) ~= nil end
+			if nr and d > M.GRAB_CM and yields(h) then nr = false end -- reaching: a belt item / the lantern there wins
 		end
 		S.near[h] = nr
 		if nr and not S.nearPrev[h] and now - S.reachT[h] > 0.3 then S.reachT[h] = now buzz(h, 0.03, 120, 0.3) end -- within reach

@@ -62,7 +62,7 @@ do -- chain tie
 	local s2, _, _, lz2 = m.tieXform(41, 1, 2, 3, 8, true) -- step 88: standing up
 	check("tie rises above the strap", near(lz2 + 3 * s2, 4))
 	check("step 121: shoulder item hangs below its point", near(m.shoulderDz(10), -(m.SH_HANG_CM + 5)))
-	check("hangDz up clears the strap", near(m.hangDz(10, true), m.RING_H_CM / 2 + m.UP_GAP_CM + 5))
+	check("hangDz up stands in the loop", near(m.hangDz(10, true), m.RING_H_CM / 2 + m.UP_GAP_CM + 5) and m.hangDz(10, true) - 5 <= -m.RING_H_CM / 2 + 1e-9)
 	check("hangDz down = -HANG_CM", near(m.hangDz(10, false), -m.HANG_CM))
 	local ap, ay = m.arrowRot(60, 1)
 	check("s92 next arrow points along increasing angle", near(ap, -90) and near(ay, 150))

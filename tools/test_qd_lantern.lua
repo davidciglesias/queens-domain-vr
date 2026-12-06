@@ -72,7 +72,9 @@ end
 do -- reach: the lantern's middle, half its height below the hook
 	check("in reach at the middle", m.inReach(0, 0, -9, 0, 0, 0, 18))
 	check("edge of reach", m.inReach(m.GRAB_CM - 0.1, 0, -9, 0, 0, 0, 18) and not m.inReach(m.GRAB_CM + 0.1, 0, -9, 0, 0, 0, 18))
-	check("hook top is further", not m.inReach(0, 0, 6, 0, 0, 0, 18))
+	check("above the hook is further", not m.inReach(0, 0, m.GRAB_CM + 0.1, 0, 0, 0, 18))
+	check("along the cord in reach", m.inReach(m.GRAB_CM - 0.1, 0, -2, 0, 0, 0, 18) and m.inReach(0, m.GRAB_CM - 0.1, -17, 0, 0, 0, 18))
+	check("below the bottom is further", not m.inReach(0, 0, -18 - m.GRAB_CM - 0.1, 0, 0, 0, 18))
 end
 
 print(string.format("test_qd_lantern: %d passed, %d failed", passed, failed))

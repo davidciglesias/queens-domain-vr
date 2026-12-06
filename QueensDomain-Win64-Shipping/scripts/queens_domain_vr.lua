@@ -5392,7 +5392,7 @@ end)
 -- step 157: pull levers by hand (libs/qd_lever.lua; option lever_pull). Its onXInput runs before the shoulder/belt.
 pcall(function()
 	T20.lever = require("libs/qd_lever")
-	T20.lever.init({uevrUtils = uevrUtils, controllers = controllers, configui = configui, hr = reusable_hit_result,
+	T20.lever.init({uevrUtils = uevrUtils, belt = T20.belt, controllers = controllers, configui = configui, hr = reusable_hit_result,
 		log = function(m) uevr.params.functions.log_info(m) end})
 	QD.lever = T20.lever
 end)
@@ -5400,6 +5400,7 @@ end)
 pcall(function()
 	T20.lantern = require("libs/qd_lantern")
 	T20.lantern.init({uevrUtils = uevrUtils, belt = T20.belt, controllers = controllers, configui = configui, hr = reusable_hit_result, log = function(m) uevr.params.functions.log_info(m) end})
+	if T20.lever ~= nil then T20.lever.lantern = T20.lantern end -- step 160: the lever's reach grab yields to the lantern
 	QD.lantern = T20.lantern
 end)
 -- step 122e: status effect overlays -> camera post-process (libs/qd_statusfx.lua, option status_fx_eyes)
