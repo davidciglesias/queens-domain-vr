@@ -50,10 +50,10 @@ check("distance option follows live", anchor.scale == 3.0)
 
 -- step 141: food scale
 local function near(a, b) return math.abs(a - b) < 1e-6 end
-check("food at the pedestal untouched", V.foodK(0, 50) == 1.0 and V.foodK(-1, 50) == 1.0 and V.foodK(nil, 50) == 1.0)
-check("food fully in front", near(V.foodK(1, 50) * V.FOOD_BASE_CM, 50.0) and near(V.foodK(2, 50), V.foodK(1, 50)))
-check("food half way blends", near(V.foodK(0.5, 50), 1.0 + (V.foodK(1, 50) - 1.0) * 0.5))
-check("food follows the distance option", near(V.foodK(1, 30) * V.FOOD_BASE_CM, 30.0))
+check("food farther than wanted untouched", V.foodKDist(85, 50) == 1.0 and V.foodKDist(50, 50) == 1.0)
+check("food close pushed to the wanted distance", near(V.foodKDist(11.7, 50) * 11.7, 50.0) and near(V.foodKDist(7, 30) * 7, 30.0))
+check("food at the eye capped", V.foodKDist(0, 50) == V.FOOD_K_MAX and V.foodKDist(nil, 50) == V.FOOD_K_MAX and V.foodKDist(0/0, 50) == V.FOOD_K_MAX)
+check("food distance clamped like items", near(V.foodKDist(5, 500) * 5, V.MAX_CM))
 
 print(string.format("qd_itemview: %d passed, %d failed", passed, failed))
 return failed

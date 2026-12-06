@@ -88,5 +88,13 @@ do -- cube band fallback
 	check("band single", m.arcSegs(0, 5, 12, 24, out) == 1)
 end
 
+do -- step 153: shoulder slot move dead zone
+	check("shMoved still", not m.shMoved(1, 2, 3, 10, 1.05, 2, 3, 10.1))
+	check("shMoved pos", m.shMoved(1, 2, 3, 10, 1, 2.2, 3, 10))
+	check("shMoved yaw", m.shMoved(1, 2, 3, 10, 1, 2, 3, 10.5))
+	check("shMoved nil->num", m.shMoved(nil, nil, nil, nil, 1, 2, 3, 0))
+	check("shMoved yaw nil", m.shMoved(1, 2, 3, nil, 1, 2, 3, 5) and not m.shMoved(1, 2, 3, nil, 1, 2, 3, nil))
+end
+
 print(string.format("test_qd_belt3d: %d passed, %d failed", passed, failed))
 return failed

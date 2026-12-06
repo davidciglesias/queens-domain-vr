@@ -195,5 +195,14 @@ do -- step 121: IK lower-arm anchor
 	check("lowerAxes: degenerate -> nil", a.lowerAxes(0, 0, 0, 0, -30, 0, 0, 1, 0) == nil)
 	check("gloveFrame: no deps -> nil", a.gloveFrame(0) == nil)
 end
+do -- step 156: compass re-render throttle
+	check("capDue first", a.capDue(nil, nil, nil, 0, 0, 1.0))
+	check("capDue still", not a.capDue(10, 20, 1.0, 10.1, 20.1, 1.05))
+	check("capDue turned", a.capDue(10, 20, 1.0, 10, 20.5, 1.05))
+	check("capDue pitch", a.capDue(10, 20, 1.0, 10.4, 20, 1.05))
+	check("capDue old", a.capDue(10, 20, 1.0, 10, 20, 1.1))
+	check("capDue yaw wrap still", not a.capDue(0, 179.9, 1.0, 0, -179.95, 1.05))
+	check("capDue yaw wrap turned", a.capDue(0, 179.9, 1.0, 0, -179.0, 1.05))
+end
 print(string.format("qd_armhud: %d passed, %d failed", passed, failed))
 return failed

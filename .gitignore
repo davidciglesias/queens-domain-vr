@@ -39,6 +39,7 @@ PLAN_*.md
 REFERENCES.md
 TEST_*.md
 OPTIONS_*.md
+RELEASE_*.md
 tools/codemap_notes.md
 tools/gen_codemap.sh
 tools/*.bak_*

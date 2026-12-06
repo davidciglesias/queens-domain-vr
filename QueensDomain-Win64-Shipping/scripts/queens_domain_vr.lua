@@ -1,3 +1,52 @@
+-- step 152b: Lua cost per frame, ONLY when data/qd_perfprobe.txt exists (diagnostic). Before anything registers, swap
+-- uevr.sdk / uevr.params for proxy tables whose callback registrations wrap each per-frame callback with two os.clock()
+-- reads; T20.perfTick logs the average Lua ms per frame. (The callbacks userdata ignores field writes, hence proxies.)
+QD_PROF = {pre = 0.0, post = 0.0, stereo = 0.0, draw = 0.0, xinput = 0.0}
+pcall(function()
+	if fs == nil or fs.read == nil or (fs.read("qd_perfprobe.txt") or "") == "" then return end
+	local kinds = {on_pre_engine_tick = "pre", on_post_engine_tick = "post", on_pre_calculate_stereo_view_offset = "stereo",
+		on_post_calculate_stereo_view_offset = "stereo", on_early_calculate_stereo_view_offset = "stereo",
+		on_pre_viewport_client_draw = "draw", on_xinput_get_state = "xinput"}
+	local clock = os.clock
+	local nreg = 0
+	local function proxyCb(orig)
+		local px = {}
+		for name, kind in pairs(kinds) do
+			local reg = orig[name]
+			if reg ~= nil then
+				px[name] = function(fn)
+					nreg = nreg + 1
+					local key = kind .. "#" .. nreg .. " " .. tostring(QD_PROF_MOD or "main")
+					return reg(function(...)
+						local t0 = clock()
+						local a, b, c = fn(...)
+						local d = clock() - t0
+						QD_PROF[kind] = QD_PROF[kind] + d
+						QD_PROF_BY[key] = (QD_PROF_BY[key] or 0.0) + d
+						return a, b, c
+					end)
+				end
+			end
+		end
+		return setmetatable(px, {__index = orig})
+	end
+	QD_PROF_BY = {}
+	local req0 = require
+	require = function(name)
+		local prev = QD_PROF_MOD
+		QD_PROF_MOD = name
+		local ok, r = pcall(req0, name)
+		QD_PROF_MOD = prev
+		if not ok then error(r, 0) end
+		return r
+	end
+	local sdk0, par0 = uevr.sdk, uevr.params
+	local sdk1 = setmetatable({callbacks = proxyCb(sdk0.callbacks)}, {__index = sdk0})
+	local psdk = setmetatable({callbacks = proxyCb(par0.sdk.callbacks)}, {__index = par0.sdk})
+	uevr.sdk = sdk1
+	uevr.params = setmetatable({sdk = psdk}, {__index = par0})
+	par0.functions.log_info("[PERF] Lua cost probe ON (data/qd_perfprobe.txt)")
+end)
 local api = uevr.api
 local vr = uevr.params.vr
 local params = uevr.params
@@ -186,7 +235,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "hide_knife_model", label = "Hide 3D knife model in left hand", initialValue = true },
 			{ widgetType = "checkbox", id = "no_late_update", label = "Disable controller late-update (weapon follows HMD fix?)", initialValue = true },
 			{ widgetType = "checkbox", id = "roomscale", label = "Roomscale movement (A/B test for weapon drift)", initialValue = true },
-			{ widgetType = "checkbox", id = "inv_shortcut", label = "Open the status screen with View / Back (turn off if it opens on its own)", initialValue = true },
+			{ widgetType = "checkbox", id = "inv_shortcut", label = "Open the status screen with View / Back (turn off if it opens on its own)", initialValue = false }, -- r0.2.1: default off (users opened it by accident)
 			{ widgetType = "checkbox", id = "l2_native_dodge", label = "Special button (RT; Classic: L2) = weapon alt attack (sword: forward stab, spear: stab then back off) toward where you look", initialValue = true },
 			{ widgetType = "checkbox", id = "rstick_turn", label = "Right stick = smooth turn left/right (off = right stick dodge below)", initialValue = true },
 			{ widgetType = "slider_float", id = "rstick_turn_speed", label = "Smooth turn speed (x game turn rate)", initialValue = 1.0, range = {0.2, 2.0} },
@@ -220,9 +269,10 @@ local configDefinition = {
 			{ widgetType = "slider_float", id = "acc_nudge_elbow", label = "Accessories: toward the elbow (cm)", initialValue = -0.062, range = {-10.0, 10.0} },
 			{ widgetType = "slider_float", id = "acc_nudge_across", label = "Accessories: across the arm (cm)", initialValue = 1.0, range = {-10.0, 10.0} }, -- step 126b
 			{ widgetType = "checkbox", id = "eye_ss_off", label = "Turn off screen-space reflections + contact shadows (they differ between the eyes)", initialValue = true },
+			{ widgetType = "checkbox", id = "vr_cam_fx_off", label = "Turn off flat-screen camera effects: motion blur, depth of field, lens flares, colour fringe (smear or differ between the eyes in VR; frees GPU time)", initialValue = true }, -- step 155
 			{ widgetType = "slider_float", id = "world_mip_bias", label = "World detail: texture mip bias (game -0.5; lower = finer far textures but more shimmer in VR; higher = blockier, calmer)", initialValue = 1.0, range = {-4.0, 2.0} },
 			{ widgetType = "checkbox", id = "world_dither", label = "World detail: keep the game's dither pattern", initialValue = true },
-			{ widgetType = "checkbox", id = "menu_world_sharp", label = "Keep the world sharp behind menus (game drops it to 1% resolution; turning off needs a game restart)", initialValue = true },
+			{ widgetType = "checkbox", id = "menu_world_sharp", label = "Keep the world visible behind menus (game drops it to 1% resolution; this keeps half; turning off needs a game restart)", initialValue = true },
 			{ widgetType = "checkbox", id = "menu_black", label = "Black out the world behind menus", initialValue = false },
 			{ widgetType = "checkbox", id = "weapon_charge_on_gun", label = "Shooting weapons: their charge strip (e.g. the heavy rifle's alt-fire shells) sits on the gun instead of the left hand", initialValue = true },
 			{ widgetType = "slider_float", id = "weapon_charge_melee_x", label = "Melee charge strip: forward (cm, from the right controller)", initialValue = 17.625, range = {-30, 30} },
@@ -312,7 +362,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "beam_on_x", label = "Beam only while X is held (aim with the left hand, release X to pull the item in); off = beam always on", initialValue = true },
 			{ widgetType = "checkbox", id = "pickup_beam_ray", label = "Pickup beam from the aiming hand to the targeted item", initialValue = false },
 			{ widgetType = "checkbox", id = "pickup_right_hand2", label = "X pickups aim with the right hand and fly into it (new layout: always; classic: while X is held)", initialValue = false },
-			{ widgetType = "checkbox", id = "secret_wall_buzz", label = "Left hand vibrates near a secret wall you can open from where you stand", initialValue = false }, -- step 143
+			{ widgetType = "checkbox", id = "secret_wall_buzz", label = "Left hand vibrates near a secret wall you can open from where you stand", initialValue = true }, -- step 143; r0.2.1 default on
 			{ widgetType = "checkbox", id = "lever_right_hand2", label = "X on levers, switches, chests and characters: aim with the right hand", initialValue = false }, -- step 124; s131: renamed, default off (headset 2026-11-22: right-hand X fired effects twice; left hand only)
 			{ widgetType = "slider_float", id = "item_view_cm", label = "Distance from the eyes (cm)", initialValue = 50.0, range = {10.0, 120.0} }, -- step 137
 			{ widgetType = "checkbox", id = "pickup_hide_showcase", label = "Hide the game's flat \"item comes to you\" display after a pickup (the item is already in your hand)", initialValue = true },
@@ -320,7 +370,7 @@ local configDefinition = {
 			{ widgetType = "slider_float", id = "pickup_range", label = "Pickup reach (m)", initialValue = 3.5, range = {1.0, 8.0} },
 			{ widgetType = "checkbox", id = "auto_grip", label = "Auto grip for weapons with no saved grip (computed from the weapon's shape)", initialValue = true },
 			{ widgetType = "checkbox", id = "flat_weapon_grip", label = "Hold melee weapons where the flat game holds them (handle in the fist)", initialValue = true }, -- step 142
-			{ widgetType = "checkbox", id = "grip_adjust", label = "Adjust a weapon's grip: hold X (interact), press A (jump), keep both held until it freezes, line your hand up with it, let go (right trigger meanwhile = default grip)", initialValue = true }, -- step 148
+			{ widgetType = "checkbox", id = "grip_adjust", label = "Adjust a weapon's grip: hold X (interact), press A (jump), keep both held until it buzzes; slide your hand along the weapon, twist your hand to turn the weapon in your fist, let go (right trigger meanwhile = default grip)", initialValue = true }, -- step 148
 			{ widgetType = "button", id = "grip_adjust_reset", label = "Reset all adjusted weapon grips" }, -- step 148
 			{ widgetType = "checkbox", id = "knife_point_pose", label = "Left hand points while aiming throwing knives", initialValue = false },
 			-- step 37: knife charges as knives between the left fingers (libs/qd_knives.lua); sliders = per-knife offset from its finger bone
@@ -543,7 +593,7 @@ pcall(function()
 			"#Charge strip on the right controller (old)|Melee charge strip:", "weapon_charge_melee_x", "weapon_charge_melee_y", "weapon_charge_melee_z" } },
 		{ "Hands, arms and compass", { "ik_arms", "ik_fast_math", "hand_pose_driver", "weapon_grip_pose", "weapon_grip_from_game", "weapon_grip_fit", "weapon_hand_hidden", "left_hand_hidden",
 			"compass_level", "compass_left_heading", "compass_swivel", "compass_level_yaw", "compass_flip", "dash_fx_hand", "#Weapon jump effect|Weapon jump effect:", "dash_fx_fwd", "dash_fx_right", "dash_fx_up" } },
-		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "world_detail", "world_mip_bias", "world_dither", "menu_world_sharp", "menu_black",
+		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "vr_cam_fx_off", "world_detail", "world_mip_bias", "world_dither", "menu_world_sharp", "menu_black",
 			"weapon_fov_fix", "weapon_fpfov", "weapon_depth_fix", "ui_y_offset" } },
 	}
 	local DROP = { verical_status_bar = true, plain_weapon_mat = true, heal_on_shoulders = true }
@@ -869,6 +919,7 @@ function T20.flatSeatFor(att, sc, l0, r0)
 	local s = (sc ~= nil and sc.X ~= nil and sc.X > 0.01) and sc.X or t.s
 	local rot, loc = T20.grip.flatSeat(refO, T20.FS_REF_TPL, t, s)
 	local gp = T20.grip.gripPoint(refO, T20.FS_REF_TPL)
+	T20.fsGripPt = gp -- step 149: grip adjust turns the weapon about this fist point
 	rot, loc = T20.grip.pivot(rot, loc, gp, T20.FS_HAND_FIX)
 	if T20.FS_EDGE_ROLL ~= 0 then
 		local ba = T20.grip.rotate(T20.FS_HAND_FIX, T20.grip.rotMatrix(refO.rot.Pitch, refO.rot.Yaw, refO.rot.Roll)[2])
@@ -899,6 +950,7 @@ end
 -- Trims per attachment id in qd_grip_trim.json, applied on top of the flat seat / saved grip (getAttachmentOffset).
 T20.GA_HOLD_S, T20.GA_SETTLE_S, T20.GA_MAX_S, T20.GA_MAX_CM = 1.2, 0.06, 60.0, 60.0
 T20.GA_A, T20.GA_X = XINPUT_GAMEPAD_A or 0x1000, XINPUT_GAMEPAD_X or 0x4000
+T20.GA_TURN = true -- step 149/151: turning the hand turns the weapon about the handle point in the fist, slide only along the shaft (false = weapon frozen in the room, step 148)
 T20.ga = {phase = 0, t0 = 0, want = nil, map = {}, off = false, ring = {}, ri = 0, m = nil, id = nil, wl = nil, wr = nil, rtPrev = false}
 for i = 1, 16 do T20.ga.ring[i] = {t = -1, x = 0, y = 0, z = 0, p = 0, yw = 0, r = 0} end
 pcall(function()
@@ -972,6 +1024,23 @@ function T20.gaEnter()
 	if id == nil then if G.phase == 2 then G.phase = 3 end T20.gaLog("weapon has no attachment id: not adjusting") return end
 	local wl, wr = m:K2_GetComponentLocation(), m:K2_GetComponentRotation()
 	G.wl, G.wr = {X = wl.X, Y = wl.Y, Z = wl.Z}, {Pitch = wr.Pitch, Yaw = wr.Yaw, Roll = wr.Roll}
+	local rl, rr = m.RelativeLocation, m.RelativeRotation
+	G.l0, G.r0 = {rl.X, rl.Y, rl.Z}, {Pitch = rr.Pitch, Yaw = rr.Yaw, Roll = rr.Roll}
+	local gp, sh = T20.fsGripPt or {0, 0, 0}, T20.FS_HAND_SHIFT -- step 151: the handle point really in the fist (after the shift)
+	G.P = {gp[1] + sh[1], gp[2] + sh[2], gp[3] + sh[3]}
+	G.rc, G.lc, G.slide, G.ax = {Pitch = rr.Pitch, Yaw = rr.Yaw, Roll = rr.Roll}, {rl.X, rl.Y, rl.Z}, 0.0, nil
+	pcall(function() -- the shaft = the mesh's longest local axis (slide only along it)
+		local a = m.StaticMesh or m.SkeletalMesh
+		local bb = a ~= nil and a:GetBounds() or nil
+		if bb ~= nil then
+			local e = bb.BoxExtent
+			local ax, ex = 1, e.X
+			if e.Y > ex then ax, ex = 2, e.Y end
+			if e.Z > ex then ax = 3 end
+			G.ax = ax
+		end
+	end)
+	G.sl, G.sr, G.fr, G.fl = {X = 0, Y = 0, Z = 0}, {Pitch = 0, Yaw = 0, Roll = 0}, {Pitch = 0, Yaw = 0, Roll = 0}, {0, 0, 0}
 	G.m, G.id = m, id
 	for i = 1, 16 do G.ring[i].t = -1 end
 	T20.gaPulse()
@@ -1027,9 +1096,22 @@ function T20.gaTick() -- post engine tick: requests from the input callback, the
 	if normalPlay ~= true or m ~= activeWeaponMesh or uevrUtils.getValid(m) == nil then T20.gaEnd(false) if G.phase == 2 then G.phase = 3 end return end
 	m:K2_SetWorldLocationAndRotation(G.wl, G.wr, false, empty_hitresult, false)
 	local rl, rr = m.RelativeLocation, m.RelativeRotation
+	local x, y, z, p, yw, r = rl.X, rl.Y, rl.Z, rr.Pitch, rr.Yaw, rr.Roll
+	if T20.GA_TURN and G.rc ~= nil then -- step 151: turn in the fist about the held handle point, slide only along the shaft
+		local fr, fl = G.fr, G.fl
+		fr.Pitch, fr.Yaw, fr.Roll, fl[1], fl[2], fl[3] = p, yw, r, x, y, z
+		local nr, nl, ds = T20.grip.turnInFist(G.rc, G.lc, fr, fl, G.P, G.ax, -T20.GA_MAX_CM - G.slide, T20.GA_MAX_CM - G.slide) -- small tables, only while adjusting
+		G.slide, G.rc, G.lc = G.slide + ds, nr, nl
+		x, y, z, p, yw, r = nl[1], nl[2], nl[3], nr.Pitch, nr.Yaw, nr.Roll
+		local sl, sr = G.sl, G.sr
+		sl.X, sl.Y, sl.Z, sr.Pitch, sr.Yaw, sr.Roll = x, y, z, p, yw, r
+		m:K2_SetRelativeLocationAndRotation(sl, sr, false, empty_hitresult, false)
+		local wl, wr = m:K2_GetComponentLocation(), m:K2_GetComponentRotation() -- next frame freezes here (incremental)
+		G.wl.X, G.wl.Y, G.wl.Z, G.wr.Pitch, G.wr.Yaw, G.wr.Roll = wl.X, wl.Y, wl.Z, wr.Pitch, wr.Yaw, wr.Roll
+	end
 	G.ri = G.ri % 16 + 1
 	local c = G.ring[G.ri]
-	c.t, c.x, c.y, c.z, c.p, c.yw, c.r = os.clock(), rl.X, rl.Y, rl.Z, rr.Pitch, rr.Yaw, rr.Roll
+	c.t, c.x, c.y, c.z, c.p, c.yw, c.r = os.clock(), x, y, z, p, yw, r
 end
 uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
 	local ok, err = pcall(T20.gaTick)
@@ -3481,15 +3563,49 @@ end
 -- r.ScreenPercentage 1 every frame (hidden behind the menu on a monitor; in VR the whole world turns into huge moving
 -- pixels). Fix: whenever the cvar drops below 20, a console-priority write of the user's own ResScale (read every 2 s
 -- from the game's settings). Off only takes effect after a game restart.
-T20.sp = {nextT = 0, retryT = 0, rs = 100, cmd = "r.ScreenPercentage 100", ksl = nil, var = nil, fixes = 0}
-function T20.spExec(f)
+-- step 154 (user 2026-12-05, fps in menus): in a detected menu (save / shop / inventory) the world behind it gets
+-- SP_MENU_K of the user's scale (not full); leaving the menu writes the full scale back once (console priority blocks the
+-- game's own lower-priority writes). Menus not detected keep the old full-scale fix.
+T20.SP_MENU_K = 0.5
+T20.sp = {nextT = 0, retryT = 0, rs = 100, cmd = "r.ScreenPercentage 100", menuCmd = "r.ScreenPercentage 50", low = false,
+	ksl = nil, var = nil, fixes = 0}
+function T20.spExec(f, cmd)
 	if f.ksl == nil then f.ksl = uevrUtils.find_default_instance("Class /Script/Engine.KismetSystemLibrary") end
 	local pc = api:get_player_controller(0)
 	if f.ksl == nil or pc == nil then return false end
-	f.ksl:ExecuteConsoleCommand(uevrUtils.get_world(), f.cmd, pc)
+	f.ksl:ExecuteConsoleCommand(uevrUtils.get_world(), cmd or f.cmd, pc)
 	return true
 end
-function T20.spTick()
+-- step 152 (user, Steam Frame: menus show the old cursor a moment = frame synthesis when fps drops): frame-rate log per
+-- mode (0 play, 1 menu, 2 other), flushed every 10 s or on a mode change. No allocation per frame.
+T20.pf = {mode = -1, n = 0, sum = 0.0, max = 0.0, slow = 0, t0 = 0.0}
+function T20.perfTick(dt, mode)
+	local f = T20.pf
+	if mode ~= f.mode or f.sum >= 10.0 then
+		if f.n >= 10 and f.sum > 0 then
+			local P = QD_PROF or f
+			uevr.params.functions.log_info(string.format("[PERF] %s: %.0f fps avg over %.1f s, worst %.1f ms, %d frames over 15 ms | Lua ms/frame pre %.2f post %.2f stereo %.2f draw %.2f xinput %.2f",
+				f.mode == 0 and "play" or (f.mode == 1 and "menu" or "other"), f.n / f.sum, f.sum, f.max * 1000, f.slow,
+				1000 * (P.pre or 0) / f.n, 1000 * (P.post or 0) / f.n, 1000 * (P.stereo or 0) / f.n, 1000 * (P.draw or 0) / f.n, 1000 * (P.xinput or 0) / f.n))
+		end
+		if QD_PROF_BY ~= nil and f.n >= 10 then -- probe on: top callbacks by Lua ms per frame (string built once per 10 s)
+			local ks = {}
+			for k, v in pairs(QD_PROF_BY) do if v > 0 then ks[#ks + 1] = k end end
+			table.sort(ks, function(a, b) return QD_PROF_BY[a] > QD_PROF_BY[b] end)
+			local parts = {}
+			for i = 1, math.min(14, #ks) do parts[#parts + 1] = string.format("%s %.2f", ks[i], 1000 * QD_PROF_BY[ks[i]] / f.n) end
+			uevr.params.functions.log_info("[PERF] top Lua ms/frame: " .. table.concat(parts, " | "))
+			for k in pairs(QD_PROF_BY) do QD_PROF_BY[k] = 0.0 end
+		end
+		if QD_PROF then QD_PROF.pre, QD_PROF.post, QD_PROF.stereo, QD_PROF.draw, QD_PROF.xinput = 0.0, 0.0, 0.0, 0.0, 0.0 end
+		f.mode, f.n, f.sum, f.max, f.slow = mode, 0, 0.0, 0.0, 0
+	end
+	if type(dt) ~= "number" or dt <= 0 or dt > 1.0 then return end
+	f.n, f.sum = f.n + 1, f.sum + dt
+	if dt > f.max then f.max = dt end
+	if dt > 0.015 then f.slow = f.slow + 1 end
+end
+function T20.spTick(menuNow)
 	local f = T20.sp
 	if configui.getValue("menu_world_sharp") == false then return end
 	local now = os.clock()
@@ -3500,17 +3616,32 @@ function T20.spTick()
 		local rs = ss ~= nil and ss.ResScale or nil
 		if type(rs) ~= "number" or rs < 20 or rs > 400 then rs = 100 end
 		rs = math.floor(rs + 0.5)
-		if rs ~= f.rs then f.rs = rs f.cmd = string.format("r.ScreenPercentage %d", rs) end
+		if rs ~= f.rs or f.menuCmd == nil then
+			f.rs = rs
+			f.cmd = string.format("r.ScreenPercentage %d", rs)
+			f.menuCmd = string.format("r.ScreenPercentage %d", math.max(20, math.floor(rs * T20.SP_MENU_K + 0.5)))
+		end
 		if f.var == nil then f.var = uevr.api:get_console_manager():find_variable("r.ScreenPercentage") end
 	end
 	-- every frame (one cvar read): opening a menu writes 1 at console priority once, then lower-priority writes every
 	-- frame; one console write of ours after that sticks until the next menu open (verified live, Test 58)
 	local v = f.var ~= nil and f.var:get_float() or nil
-	if v ~= nil and v < 20 and now >= f.retryT then
+	if f.low and not menuNow and now >= f.retryT then -- step 154: menu closed: full scale back
 		f.retryT = now + 0.25
 		if T20.spExec(f) then
+			f.low, f.dropT = false, -10.0
+			uevr.params.functions.log_info("[MENUSP] menu closed -> " .. f.cmd)
+		end
+	elseif menuNow and not f.low and now - (f.dropT or -10.0) < 2.0 and now >= f.retryT then -- drop seen just before the menu was detected
+		f.retryT = now + 0.25
+		if T20.spExec(f, f.menuCmd) then f.low = true uevr.params.functions.log_info("[MENUSP] menu -> " .. f.menuCmd) end
+	elseif v ~= nil and v < 20 and now >= f.retryT then
+		f.retryT = now + 0.25
+		local cmd = menuNow and f.menuCmd or f.cmd
+		if T20.spExec(f, cmd) then
+			f.low, f.dropT = menuNow == true, now
 			f.fixes = f.fixes + 1
-			if f.fixes <= 10 then uevr.params.functions.log_info(string.format("[MENUSP] game set r.ScreenPercentage %.0f -> %s (fix %d)", v, f.cmd, f.fixes)) end
+			if f.fixes <= 10 then uevr.params.functions.log_info(string.format("[MENUSP] game set r.ScreenPercentage %.0f -> %s (fix %d)", v, cmd, f.fixes)) end
 		end
 	end
 end
@@ -3555,6 +3686,44 @@ function T20.ssTick()
 			end
 		end
 	end
+	f.applied = on
+end
+-- step 155 (user 2026-12-05: fps; motion blur does little in VR): option vr_cam_fx_off (default on) sets camera-style
+-- post effects to 0, checked 1/s (the game's scalability can write them back); off restores the values seen first.
+-- Motion blur smears the whole view on head turns; depth of field blurs by a focus the eyes don't follow; lens flares
+-- are screen-space (differ per eye); the headset lenses already add colour fringe.
+-- The base profile cvars_data.txt froze motion blur / DOF / fringe (UEVR rewrites them every frame): removed there in step 155.
+T20.cf = {t = 0, applied = false, logged = false, names = { "r.MotionBlurQuality", "r.DepthOfFieldQuality", "r.LensFlareQuality", "r.SceneColorFringeQuality" }, vars = {}, game = {}, nLog = 0}
+function T20.cfTick()
+	local f = T20.cf
+	local now = os.clock()
+	if now < f.t then return end
+	f.t = now + 1.0
+	local on = configui.getValue("vr_cam_fx_off") ~= false
+	if not on and not f.applied then return end
+	local cm = uevr.api:get_console_manager()
+	local ksl, pc = nil, nil
+	for i = 1, #f.names do
+		local n = f.names[i]
+		if f.vars[i] == nil then f.vars[i] = cm:find_variable(n) end
+		local var = f.vars[i]
+		if var ~= nil then
+			local q = var:get_int()
+			if f.game[i] == nil then f.game[i] = q end
+			local want = on and 0 or f.game[i]
+			if q ~= want then
+				if ksl == nil then ksl = uevrUtils.find_default_instance("Class /Script/Engine.KismetSystemLibrary") pc = api:get_player_controller(0) end
+				if ksl ~= nil and pc ~= nil then
+					ksl:ExecuteConsoleCommand(uevrUtils.get_world(), string.format("%s %d", n, want), pc)
+					f.nLog = f.nLog + 1 -- capped: a UEVR-frozen cvar (profile cvars_data.txt) snaps back every frame
+					if f.nLog <= 12 then uevr.params.functions.log_info(string.format("[CAMFX] %s %d -> %d", n, q, want)) end
+				end
+			end
+		elseif not f.logged then
+			uevr.params.functions.log_info("[CAMFX] no cvar " .. n)
+		end
+	end
+	f.logged = true
 	f.applied = on
 end
 -- step 51 (world_detail): the game's graphics options for texture mip offset / dither can't be changed in its menu.
@@ -4405,7 +4574,7 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
 	if not aimOk and aimErr ~= lastAimErr then lastAimErr = aimErr uevr.params.functions.log_info("[XHAIR] updateAimDot error: " .. tostring(aimErr)) end
 	do local okW, errW = pcall(T20.wdTick) if not okW and not T20.wdErr then T20.wdErr = true uevr.params.functions.log_info("[WDETAIL] error: " .. tostring(errW)) end end
 	do local okE, errE = pcall(T20.ssTick) if not okE and not T20.ssErr then T20.ssErr = true uevr.params.functions.log_info("[EYES] error: " .. tostring(errE)) end end -- step 123
-	pcall(T20.spTick) -- every tick incl. menus (the 3D-preview menus are where the game drops the cvar)
+	do local okC, errC = pcall(T20.cfTick) if not okC and not T20.cfErr then T20.cfErr = true uevr.params.functions.log_info("[CAMFX] error: " .. tostring(errC)) end end -- step 155
 	regularPlayLast = false
 	T20.ikPlay = false
 	local menuNow = false
@@ -4425,6 +4594,8 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
 		applyNormalModeSettings(delta)
 	end
 	pcall(T20.mbTick, menuNow)
+	pcall(T20.spTick, menuNow) -- every tick incl. menus (the 3D-preview menus are where the game drops the cvar)
+	pcall(T20.perfTick, delta, menuNow and 1 or (T20.ikPlay and 0 or 2))
 	-- step 3: IK arms (step 123: before the belt, so the glove heals read this frame's IK pose): only with the option and motion controls on; hidden outside regular play
 	if T20.ik ~= nil then
 		T20.ik.FAST = configui.getValue("ik_fast_math") ~= false
@@ -4792,6 +4963,13 @@ function T20.wallTry()
 			end
 		end)
 	end
+	if best == nil and nw > 0 then -- r0.2.1: no ray hit; accept the left hand inside the buzz zone at any angle
+		local okN, nb, nd = pcall(T20.wallNear, W.cls, p, near)
+		if okN and nb ~= nil then
+			best, bestT = nb, nd
+			uevr.params.functions.log_info(string.format("[LEVER] secret wall by hand proximity (%.0f cm)", nd))
+		end
+	end
 	if best == nil then
 		if nw > 0 then uevr.params.functions.log_info(string.format("[LEVER] no secret wall on the left ray (%d near)", nw)) end
 		return false
@@ -4812,7 +4990,9 @@ end
 -- WB.NEAR_CM of an unopened secret wall's InteractBox (a ~50 cm slab on the wall face) and the wall opens from where the
 -- player stands (GetInteractInfo, the side check wallTry uses; it does not test distance). Candidates (not Opened, within
 -- SCAN_CM of the pawn) refreshed every SCAN_S, the hand tested every POLL_S, the side check cached per wall for SIDE_S.
-T20.wb = { POLL_S = 0.1, SCAN_S = 2.0, SCAN_CM = 800.0, NEAR_CM = 15.0, PULSE_S = 0.5, SIDE_S = 1.0, AMP_IN = 0.6, AMP_NEAR = 0.35,
+-- r0.2.1 (user 2026-12-06): stronger pulses (0.6/0.35 -> 0.85/0.55), zone 25 -> 35 cm; wallTry opens a wall inside this
+-- zone at any hand angle (wallNear), so the buzz is the tell for when X works.
+T20.wb = { POLL_S = 0.1, SCAN_S = 2.0, SCAN_CM = 800.0, NEAR_CM = 35.0, PULSE_S = 0.5, SIDE_S = 1.0, AMP_IN = 0.85, AMP_NEAR = 0.55,
 	t = 0.0, scanT = 99.0, pulseT = 99.0, list = {}, n = 0, side = {}, sideT = {}, logged = {}, o1 = {}, o2 = {}, o3 = {}, pl = nil, hp = nil }
 function T20.wbScanOne(a) -- adds a to the candidate list when unopened and near the pawn (T20.wb.pl)
 	local W = T20.wb
@@ -4833,6 +5013,19 @@ function T20.wbDist(a) -- cm from the left hand (T20.wb.hp) to a's InteractBox, 
 	return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 function T20.wbSide(a, pawn) local W = T20.wb a:GetInteractInfo(pawn, W.o1, W.o2, W.o3) end
+function T20.wallNear(cls, p, near) -- press-time: unopened wall whose InteractBox is within wb.NEAR_CM of p, and its distance
+	T20.wb.hp = p
+	local best, bestD = nil, T20.wb.NEAR_CM
+	for _, a in ipairs(UEVR_UObjectHook.get_objects_by_class(cls, false) or {}) do
+		local ok, d = pcall(function()
+			local l = a:K2_GetActorLocation()
+			if math.abs(l.X - p.X) > near or math.abs(l.Y - p.Y) > near or math.abs(l.Z - p.Z) > near then return nil end
+			return T20.wbDist(a)
+		end)
+		if ok and d ~= nil and d <= bestD then best, bestD = a, d end
+	end
+	return best, bestD
+end
 function T20.wallBuzzTick(dt, on)
 	local W = T20.wb
 	if not on then W.n, W.scanT = 0, 99.0 return end
@@ -5034,9 +5227,13 @@ function T20.compassHeadTick()
 	local r = lc:K2_GetComponentRotation()
 	local x, y, z = T20.throw.aimDir(r.Pitch, r.Yaw, r.Roll, configui.getValue("throw_aim_pitch") or 35.0, configui.getValue("throw_aim_yaw") or 7.0)
 	local a = ch.rwm
-	ch.rot.Pitch = math.deg(math.atan(z, math.sqrt(x * x + y * y)))
-	ch.rot.Yaw = math.deg(math.atan(y, x)) - 90.0
-	ch.rot.Roll = 0.0
+	local cp, cy = math.deg(math.atan(z, math.sqrt(x * x + y * y))), math.deg(math.atan(y, x)) - 90.0
+	-- step 156: the two captures cost ~0.3 ms draw thread + ~22 draw calls a frame: re-render only when the hand turned
+	-- (or every 0.1 s); the game never resets CameraRoot, so a skipped frame keeps the same picture
+	local AH, now = T20.armhud, os.clock()
+	if AH ~= nil and AH.capDue ~= nil and not AH.capDue(ch.capP, ch.capY, ch.capT, cp, cy, now) then return end
+	ch.capP, ch.capY, ch.capT = cp, cy, now
+	ch.rot.Pitch, ch.rot.Yaw, ch.rot.Roll = cp, cy, 0.0
 	a.CameraRoot:K2_SetRelativeRotation(ch.rot, false, T20.chHr, true)
 	a.ColorCapture:CaptureScene()
 	a.OpacityCapture:CaptureScene()
@@ -5374,10 +5571,22 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
 					pcall(function() uevr.params.functions.log_info("[INPUT] locked user_index=" .. tostring(user_index)) end)
 				end
 			elseif user_index ~= inputIndex then
+				-- step 150 discovery (headset: menus feel like two inputs): does a 2nd pad (e.g. Steam Input) also feed the game?
+				if g.wButtons ~= T20.in2Mask then
+					T20.in2Mask = g.wButtons
+					pcall(function() uevr.params.functions.log_info(string.format("[INPUT2] idx=%s retval=%s buttons=0x%04X LY=%d normalPlay=%s",
+						tostring(user_index), tostring(retval), g.wButtons, g.sThumbLY, tostring(normalPlay))) end)
+				end
 				return
 			end
 		end
 		do -- discovery: log button mask changes (only on change)
+			local ly = state.Gamepad.sThumbLY -- step 150: left stick half-tilt up/down (menu navigation by stick vs D-pad)
+			local lyS = (ly > 16000 and 1) or (ly < -16000 and -1) or 0
+			if lyS ~= T20.lyS then
+				T20.lyS = lyS
+				pcall(function() uevr.params.functions.log_info(string.format("[INPUT] left stick Y=%d (%d) normalPlay=%s", lyS, ly, tostring(normalPlay))) end)
+			end
 			local mask = state.Gamepad.wButtons
 			if mask ~= lastLoggedButtons then
 				lastLoggedButtons = mask
@@ -5412,7 +5621,7 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
 			if okA and extra ~= 0 then state.Gamepad.wButtons = state.Gamepad.wButtons | extra end
 			-- step 23: R3 -> Back/inventory fallback removed (Select/View opens the inventory; user 2026-11-14).
 			if state.Gamepad.wButtons & 0x0020 ~= 0 then
-				if not backHeld then backHeld = true; if configui.getValue("inv_shortcut") ~= false then pcall(openInventory, "Back") end end
+				if not backHeld then backHeld = true; if configui.getValue("inv_shortcut") == true then pcall(openInventory, "Back") end end
 				state.Gamepad.wButtons = state.Gamepad.wButtons & ~0x0020
 			else
 				backHeld = false
@@ -6110,23 +6319,46 @@ function T20.pkItemCentre(p, c)
 	c.x, c.y, c.z, c.r = l.X, l.Y, l.Z, 8.0
 	return true
 end
+-- step 153: per-item cache (validity + centre). Items beyond range + PK_NEAR_PAD are re-checked every PK_FAR_RECHECK s,
+-- staggered so no refresh checks them all (was: every item's reflection fields + mesh bounds 4x per second, ~4 ms each).
+T20.PK_NEAR_PAD = 500.0
+T20.PK_FAR_RECHECK = 2.0
+T20.pk.cache = setmetatable({}, {__mode = "k"})
 function T20.pkRefresh(px, py, pz)
 	local n = 0
 	local maxD = T20.pk.opts.range + 200.0
-	for _, p in ipairs(currentLevelPickables) do
-		local ok, valid = pcall(isPickableValidForPickup, p)
-		if ok and valid then
-			local c = T20.pk.cands[n + 1]
-			if c == nil then c = {} T20.pk.cands[n + 1] = c end
-			local okC, has = pcall(T20.pkItemCentre, p, c)
-			if okC and has then
-				local dx, dy, dz = c.x - px, c.y - py, c.z - pz
-				if dx * dx + dy * dy + dz * dz <= maxD * maxD then
-					n = n + 1
-					T20.pk.cands[n] = c
-					c.obj = p
-					c.skip = (T20.pk.blocked[p] or 0.0) > os.clock()
-				end
+	local nearD = maxD + T20.PK_NEAR_PAD
+	local now = os.clock()
+	local cache = T20.pk.cache
+	for i, p in ipairs(currentLevelPickables) do
+		local e = cache[p]
+		if e == nil then e = {ok = false, x = 0.0, y = 0.0, z = 0.0, r = 8.0, t = 0.0} cache[p] = e end
+		if now >= e.t then
+			local ok, valid = pcall(isPickableValidForPickup, p)
+			e.ok = false
+			if ok and valid then
+				local okC, has = pcall(T20.pkItemCentre, p, e)
+				e.ok = okC and has == true
+			end
+			e.t = 0.0
+			if e.ok then
+				local dx, dy, dz = e.x - px, e.y - py, e.z - pz
+				if dx * dx + dy * dy + dz * dz > nearD * nearD then e.t = now + T20.PK_FAR_RECHECK + (i % 8) * 0.25 end
+			else
+				-- invalid: taken items rarely come back (slow re-check); others (not yet activated) re-check within ~0.5 s
+				local okA, acq = pcall(function() return p.Acquired end)
+				e.t = now + ((okA and acq == true) and (T20.PK_FAR_RECHECK + (i % 8) * 0.25) or (0.25 + (i % 4) * 0.0625))
+			end
+		end
+		if e.ok then
+			local dx, dy, dz = e.x - px, e.y - py, e.z - pz
+			if dx * dx + dy * dy + dz * dz <= maxD * maxD then
+				local c = T20.pk.cands[n + 1]
+				if c == nil then c = {} T20.pk.cands[n + 1] = c end
+				n = n + 1
+				c.x, c.y, c.z, c.r = e.x, e.y, e.z, e.r
+				c.obj = p
+				c.skip = (T20.pk.blocked[p] or 0.0) > now
 			end
 		end
 	end

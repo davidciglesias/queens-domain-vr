@@ -1366,6 +1366,19 @@ function M.fingerPoint(ctrl)
 	return p
 end
 
+-- step 156: the weapon-card helpers used to be closures built every frame inside M.tick
+local function energyNow() return S.energy.CurrentPowerCharge end
+local function wcardWants(want)
+	local up, wantR, wantL = D.configui.getValue("weapon_cards_up") ~= false, want, want
+	local sh = package.loaded["libs/qd_shoulder"]
+	if up and type(sh) == "table" then -- step 86: a side's cards also show while that hand is near its shoulder zone
+		local mode = D.configui.getValue("weapon_cards_show") or 1
+		wantR = M.wcardVisible(mode, want, sh.handNear(true))
+		wantL = M.wcardVisible(mode, want, sh.handNear(false))
+	end
+	return up, wantR, wantL
+end
+
 function M.tick(dt)
 	if S.bzH ~= nil and os.clock() >= S.bzT then local h, k = S.bzH, S.bzK S.bzH = nil pcall(buzzOnce, h, k) end -- step 94
 	if not enabled() then if S.shown or S.grab ~= nil then M.hideAll() end return end
@@ -1698,19 +1711,11 @@ function M.tick(dt)
 	end
 	if P ~= nil then P("belt.cards") end
 	if want and S.energy ~= nil then -- step 62: live energy for the shots-left numbers
-		local okE, e = pcall(function() return S.energy.CurrentPowerCharge end)
+		local okE, e = pcall(energyNow)
 		S.energyNow = okE and e or nil
 	end
-	local up, wantR, wantL = false, want, want
-	pcall(function()
-		up = D.configui.getValue("weapon_cards_up") ~= false
-		local sh = package.loaded["libs/qd_shoulder"]
-		if up and type(sh) == "table" then -- step 86: a side's cards also show while that hand is near its shoulder zone
-			local mode = D.configui.getValue("weapon_cards_show") or 1
-			wantR = M.wcardVisible(mode, want, sh.handNear(true))
-			wantL = M.wcardVisible(mode, want, sh.handNear(false))
-		end
-	end)
+	local okW, up, wantR, wantL = pcall(wcardWants, want)
+	if not okW then up, wantR, wantL = false, want, want end
 	pcall(weaponCard, wantR, cx, cy, cz, hp, 1, up)
 	pcall(weaponCard, wantR, cx, cy, cz, hp, 2, up)
 	pcall(weaponCard, wantL, cx, cy, cz, hp, 3, up)

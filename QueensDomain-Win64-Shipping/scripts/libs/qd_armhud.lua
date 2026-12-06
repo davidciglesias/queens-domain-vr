@@ -148,6 +148,17 @@ M.S = S
 local function log(m) if D ~= nil and D.log ~= nil then pcall(D.log, "[ARMHUD] " .. m) end end
 local function logOnce(k, m) if not S.logged[k] then S.logged[k] = true log(m) end end
 
+-- step 156: left-hand compass heading re-render due? (pure) Two scene captures per render cost ~0.3 ms draw thread and
+-- ~22 draw calls: only when the heading turned > minDeg (yaw wraps) or the last render is older than maxAge s.
+M.CAP_MIN_DEG, M.CAP_MAX_AGE = 0.3, 0.1
+function M.capDue(lastP, lastY, lastT, p, y, now, minDeg, maxAge)
+	if lastT == nil or lastP == nil or lastY == nil then return true end
+	if now - lastT >= (maxAge or M.CAP_MAX_AGE) then return true end
+	local dy = (y - lastY) % 360.0
+	if dy > 180.0 then dy = 360.0 - dy end
+	return math.abs(p - lastP) + dy > (minDeg or M.CAP_MIN_DEG)
+end
+
 -- step 89 compass swivel (pure). Forward (X) and up (Z) unit axes of a rotator, UE FRotationMatrix rows.
 function M.rotAxes(p, y, r)
 	local sp, cp = math.sin(math.rad(p)), math.cos(math.rad(p))

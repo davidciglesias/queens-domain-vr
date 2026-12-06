@@ -180,5 +180,68 @@ do
 	check("trim: slide capped at maxCm", cap19 and nearV(tr19.loc, {40, 0, 0}, 1e-6))
 end
 
+-- step 149: turnWithHand (hand turned by D and moved by t since entry; the weapon frozen in the room)
+do
+	local function tr(D, v) local m = g.rotMatrix(D.Pitch, D.Yaw, D.Roll) return {m[1][1] * v[1] + m[1][2] * v[2] + m[1][3] * v[3], m[2][1] * v[1] + m[2][2] * v[2] + m[2][3] * v[3], m[3][1] * v[1] + m[3][2] * v[2] + m[3][3] * v[3]} end
+	local function sub(a, b) return {a[1] - b[1], a[2] - b[2], a[3] - b[3]} end
+	local r0, l0, gp = {Pitch = 20, Yaw = 87, Roll = -75}, {6, 2, -1.4}, {4, 0.5, -3}
+	local R0 = g.rotMatrix(r0.Pitch, r0.Yaw, r0.Roll)
+	local function frozen(D, t)
+		return g.matToRot({tr(D, R0[1]), tr(D, R0[2]), tr(D, R0[3])}), tr(D, sub(l0, t))
+	end
+	local fr, fl = frozen({Pitch = 0, Yaw = 0, Roll = 0}, {0, 0, 0})
+	local nr, nl2 = g.turnWithHand(r0, l0, fr, fl, gp)
+	check("turnWithHand: hand still = unchanged", nearAng(nr.Pitch, r0.Pitch) and nearAng(nr.Yaw, r0.Yaw) and nearAng(nr.Roll, r0.Roll) and nearV(nl2, l0, 1e-6))
+	local t = {-9, 1, 2}
+	fr, fl = frozen({Pitch = 0, Yaw = 0, Roll = 0}, t)
+	nr, nl2 = g.turnWithHand(r0, l0, fr, fl, gp)
+	check("turnWithHand: pure move = same slide as the freeze", nearV(nl2, fl, 1e-6) and nearAng(nr.Roll, r0.Roll))
+	for _, D in ipairs({{Pitch = 0, Yaw = 0, Roll = 70}, {Pitch = 25, Yaw = -40, Roll = 15}}) do
+		fr, fl = frozen(D, t)
+		nr, nl2 = g.turnWithHand(r0, l0, fr, fl, gp)
+		local N = g.rotMatrix(nr.Pitch, nr.Yaw, nr.Roll)
+		local axesOk = nearV(N[1], g.rotate(D, R0[1]), 1e-6) and nearV(N[2], g.rotate(D, R0[2]), 1e-6) and nearV(N[3], g.rotate(D, R0[3]), 1e-6)
+		local d = g.rotate(D, sub(l0, gp))
+		local gc = tr(D, sub(gp, t))
+		check("turnWithHand: weapon turned like the hand " .. D.Roll, axesOk)
+		check("turnWithHand: fist point stays in the room " .. D.Roll, nearV(nl2, {gc[1] + d[1], gc[2] + d[2], gc[3] + d[3]}, 1e-6))
+	end
+end
+-- step 151: turnInFist (incremental: weapon frozen at last frame's room pose; hand turned by D and moved by t since)
+do
+	local function tr(D, v) local m = g.rotMatrix(D.Pitch, D.Yaw, D.Roll) return {m[1][1] * v[1] + m[1][2] * v[2] + m[1][3] * v[3], m[2][1] * v[1] + m[2][2] * v[2] + m[2][3] * v[3], m[3][1] * v[1] + m[3][2] * v[2] + m[3][3] * v[3]} end
+	local function sub(a, b) return {a[1] - b[1], a[2] - b[2], a[3] - b[3]} end
+	local function lin(a, x, b, y) return {a[1] * x + b[1] * y, a[2] * x + b[2] * y, a[3] * x + b[3] * y} end
+	local r0, l0, P = {Pitch = 20, Yaw = 87, Roll = -75}, {6, 2, -1.4}, {10, -0.3, 3.7}
+	local R0 = g.rotMatrix(r0.Pitch, r0.Yaw, r0.Roll)
+	local function frozen(D, t) return g.matToRot({tr(D, R0[1]), tr(D, R0[2]), tr(D, R0[3])}), tr(D, sub(l0, t)) end
+	local function held(r, l, u) local N = g.rotMatrix(r.Pitch, r.Yaw, r.Roll) return {l[1] + N[1][1] * u[1] + N[2][1] * u[2] + N[3][1] * u[3], l[2] + N[1][2] * u[1] + N[2][2] * u[2] + N[3][2] * u[3], l[3] + N[1][3] * u[1] + N[2][3] * u[2] + N[3][3] * u[3]} end
+	local v = sub(P, l0)
+	local u0 = {R0[1][1] * v[1] + R0[1][2] * v[2] + R0[1][3] * v[3], R0[2][1] * v[1] + R0[2][2] * v[2] + R0[2][3] * v[3], R0[3][1] * v[1] + R0[3][2] * v[2] + R0[3][3] * v[3]}
+	local I = {Pitch = 0, Yaw = 0, Roll = 0}
+	local fr, fl = frozen(I, {0, 0, 0})
+	local nr, nl, ds = g.turnInFist(r0, l0, fr, fl, P, 1, -60, 60)
+	check("turnInFist: hand still = unchanged", nearAng(nr.Pitch, r0.Pitch) and nearAng(nr.Yaw, r0.Yaw) and nearAng(nr.Roll, r0.Roll) and nearV(nl, l0, 1e-6) and near(ds, 0, 1e-9))
+	fr, fl = frozen(I, lin(R0[2], 5, R0[3], -3))
+	nr, nl, ds = g.turnInFist(r0, l0, fr, fl, P, 1, -60, 60)
+	check("turnInFist: sideways move = weapon follows the hand", nearV(nl, l0, 1e-6) and near(ds, 0, 1e-6) and nearAng(nr.Yaw, r0.Yaw))
+	fr, fl = frozen(I, lin(R0[1], 4, R0[2], 2))
+	nr, nl, ds = g.turnInFist(r0, l0, fr, fl, P, 1, -60, 60)
+	check("turnInFist: move along the shaft slides the grip", near(ds, 4, 1e-6) and nearV(nl, sub(l0, lin(R0[1], 4, R0[2], 0)), 1e-6))
+	nr, nl, ds = g.turnInFist(r0, l0, fr, fl, P, 1, -60, 2.5)
+	check("turnInFist: slide clamped", near(ds, 2.5, 1e-9) and nearV(nl, sub(l0, lin(R0[1], 2.5, R0[2], 0)), 1e-6))
+	nr, nl, ds = g.turnInFist(r0, l0, fr, fl, P, nil)
+	check("turnInFist: no axis = no slide", near(ds, 0, 1e-9) and nearV(nl, l0, 1e-6))
+	for _, D in ipairs({{Pitch = 0, Yaw = 0, Roll = 70}, {Pitch = 25, Yaw = -40, Roll = 15}}) do
+		fr, fl = frozen(D, {0, 0, 0})
+		nr, nl, ds = g.turnInFist(r0, l0, fr, fl, P, nil)
+		local N = g.rotMatrix(nr.Pitch, nr.Yaw, nr.Roll)
+		check("turnInFist: weapon turned like the hand " .. D.Roll, nearV(N[1], g.rotate(D, R0[1]), 1e-6) and nearV(N[2], g.rotate(D, R0[2]), 1e-6) and nearV(N[3], g.rotate(D, R0[3]), 1e-6))
+		check("turnInFist: handle stays in the fist " .. D.Roll, nearV(held(nr, nl, u0), P, 1e-6))
+		fr, fl = frozen(D, {-9, 1, 2})
+		nr, nl, ds = g.turnInFist(r0, l0, fr, fl, P, 2, -60, 60)
+		check("turnInFist: turn + move keeps the slid point in the fist " .. D.Roll, nearV(held(nr, nl, {u0[1], u0[2] + ds, u0[3]}), P, 1e-6) and math.abs(ds) > 1e-3)
+	end
+end
 print(string.format("qd_grip: %d passed, %d failed", passed, failed))
 return failed

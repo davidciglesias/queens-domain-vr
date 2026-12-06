@@ -60,6 +60,14 @@ function M.hullKFor(k, factor) return 1.0 + (k - 1.0) * factor end
 function M.hullXform(sc, k, ox, oy, oz)
 	return -ox * sc, -oy * sc, -oz * sc, -ox * sc * k, -oy * sc * k, -oz * sc * k, sc * k
 end
+-- step 153: shoulder point moved enough to re-place (dead zone 0.1 cm / 0.2 deg hides tracking noise, saves UFunction calls)
+M.SH_MOVE_CM, M.SH_MOVE_DEG = 0.1, 0.2
+function M.shMoved(ax, ay, az, ayaw, bx, by, bz, byaw)
+	if ax == nil or bx == nil then return ax ~= bx end
+	if math.abs(ax - bx) > M.SH_MOVE_CM or math.abs(ay - by) > M.SH_MOVE_CM or math.abs(az - bz) > M.SH_MOVE_CM then return true end
+	if ayaw == nil or byaw == nil then return ayaw ~= byaw end
+	return math.abs(ayaw - byaw) > M.SH_MOVE_DEG
+end
 -- belt-local position (x forward, y right) of a slot at angle ang (deg) on radius r, height dz
 function M.slotLocal(ang, r, dz)
 	local a = math.rad(ang)
@@ -388,11 +396,11 @@ local function ensureTie(c)
 	return c.tie
 end
 
-local function relayout(c, s, ang, hlOn, selOn, held, hasM, peek)
+local function relayout(c, s, ang, hlOn, selOn, held, hasM, peek, moveOnly)
 	c.gen, c.ang, c.hl, c.sel, c.pk, c.model, c.mesh, c.held, c.hasM = S3.gen, ang, hlOn, selOn, peek, s.model, s.mesh, held, hasM
 	c.fwd, c.side = D.belt.fwdLive, D.belt.sideLive -- s115: label facing follows these
 	c.noUse, c.shyaw = s.noUse == true, s.shYaw -- step 120
-	c.vMesh, c.vHull, c.vTie, c.vLab = nil, nil, nil, nil
+	if not moveOnly then c.vMesh, c.vHull, c.vTie, c.vLab = nil, nil, nil, nil end -- step 153: a move keeps visibility
 	local R = radius()
 	local up = M.HANG_UP
 	local key, bf, mf = M.hullState(hlOn, selOn, peek, held, s.noUse == true)
@@ -412,7 +420,7 @@ local function relayout(c, s, ang, hlOn, selOn, held, hasM, peek)
 	local tieUp = up
 	if s.shLx ~= nil then dz, tieUp = M.shoulderDz(sizeNow), false end -- step 121: hangs below the shoulder point
 	if s.glove then dz = 0.0 end -- step 122: glove heals sit on their point (no chain)
-	if s.shLx ~= nil and (c.shLogM ~= s.model or c.shLogH ~= hasM) then -- step 120 discovery: right shoulder heal unseen
+	if not moveOnly and s.shLx ~= nil and (c.shLogM ~= s.model or c.shLogH ~= hasM) then -- step 120 discovery: right shoulder heal unseen
 		c.shLogM, c.shLogH = s.model, hasM
 		log(string.format("shoulder slot %s: model=%s half=%s fit=%.3f size=%.1f local %.1f %.1f %.1f dz %.1f off %s %s %s held=%s",
 			tostring(s.sh), tostring(hasM), tostring(m ~= nil and m.half or nil), sc, sizeNow, px, py, bz, dz,
@@ -448,6 +456,7 @@ local function relayout(c, s, ang, hlOn, selOn, held, hasM, peek)
 		local p, yw, rl = M.modelRot(ang, S3.tilt)
 		if s.shLx ~= nil and s.shYaw ~= nil then yw = yw + s.shYaw end -- step 120: shoulder items face with the body
 		setRel(c.pivot, mx, my, mz, p, yw, rl, 1.0, 1.0, 1.0)
+		if moveOnly then goto label end -- step 153: model + hull sit on the pivot (unchanged)
 		if s.mscale == nil or c.attached ~= s.mesh then
 			pcall(attach, s.mesh, c.pivot)
 			c.attached = s.mesh
@@ -467,6 +476,7 @@ local function relayout(c, s, ang, hlOn, selOn, held, hasM, peek)
 			end
 		end
 	end
+	::label::
 	-- count label below the model (standing up: above it and outward, off the eye-to-model line); an item without a
 	-- model (or a peek card) sits at the model's place
 	local cardCm, px64 = D.belt.CARD_CM or 12.0, D.belt.PX or 64
@@ -528,11 +538,15 @@ function M.slot(i, s, ang, hlOn, selOn, want)
 	if c.gen ~= S3.gen or c.ang ~= ang or c.hl ~= hlOn or c.sel ~= selOn or c.pk ~= peek or c.model ~= s.model or c.mesh ~= s.mesh
 		or (s.mscale == nil and hasM and not held) or c.hasM ~= hasM or c.held ~= held or c.lab ~= s.comp
 		or c.fwd ~= D.belt.fwdLive or c.side ~= D.belt.sideLive
-		or c.shx ~= s.shLx or c.shy ~= s.shLy or c.shz ~= s.shLz
-		or c.noUse ~= (s.noUse == true) or c.shyaw ~= s.shYaw then
+		or (c.shx == nil) ~= (s.shLx == nil) or (c.shyaw == nil) ~= (s.shYaw == nil)
+		or c.noUse ~= (s.noUse == true) then
 		-- s115: s.mscale (model scale pending) only matters for a shown model: slots without one (or held) re-laid out every frame
 		local ok, err = pcall(relayout, c, s, ang, hlOn, selOn, held, hasM, peek)
 		if not ok then log("relayout failed: " .. tostring(err)) end
+	elseif s.shLx ~= nil and M.shMoved(c.shx, c.shy, c.shz, c.shyaw, s.shLx, s.shLy, s.shLz, s.shYaw) then
+		-- step 153: a shoulder slot whose point moved: re-place tie, pivot and label only (was a full relayout every frame)
+		local ok, err = pcall(relayout, c, s, ang, hlOn, selOn, held, hasM, peek, true)
+		if not ok then log("relayout (move) failed: " .. tostring(err)) end
 	end
 	local on = want and not held
 	-- step 120c (Test 87: a held shoulder item was re-hidden every frame; shoulder slots re-lay out each frame and reset

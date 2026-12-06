@@ -260,4 +260,46 @@ function M.trimFrom(baseRot, baseLoc, newRot, newLoc, maxCm)
 	return {rot = q, loc = t}, capped
 end
 
+-- step 149 (user 2026-12-05: turning the hand while adjusting should turn the weapon, e.g. a hammer head to the side):
+-- rot0 / loc0 = the weapon relative to the hand at entry, fRot / fLoc = the weapon frozen in the room, relative to the
+-- hand now, g = the fist point (hand frame). The hand's turn since entry D is read from the frozen pose. Result: the
+-- weapon turned by D about its point that was in the fist (that point stays in the room, so moving the hand slides it):
+-- relative to the hand the weapon turns the way the hand turned.
+function M.turnWithHand(rot0, loc0, fRot, fLoc, g)
+	local R = M.rotMatrix(rot0.Pitch, rot0.Yaw, rot0.Roll)
+	local F = M.rotMatrix(fRot.Pitch, fRot.Yaw, fRot.Roll)
+	local rows = {}
+	for i = 1, 3 do rows[i] = add3(scale(R[1], dot(R[i], F[1])), scale(R[2], dot(R[i], F[2])), scale(R[3], dot(R[i], F[3]))) end
+	local v = {g[1] - loc0[1], g[2] - loc0[2], g[3] - loc0[3]}
+	local gc = add3(fLoc, scale(F[1], dot(v, R[1])), add3(scale(F[2], dot(v, R[2])), scale(F[3], dot(v, R[3])), {0, 0, 0}))
+	local d = add3(scale(R[1], -dot(v, F[1])), scale(R[2], -dot(v, F[2])), scale(R[3], -dot(v, F[3])))
+	return M.matToRot(rows), {gc[1] + d[1], gc[2] + d[2], gc[3] + d[3]}
+end
+
+-- step 151 (headset 2026-12-05: twisting could take the hand way off the handle): incremental, run every frame with
+-- the weapon frozen at LAST frame's room pose. rot / loc = the weapon relative to the hand last frame, fRot / fLoc = that
+-- frozen weapon relative to the hand now, P = the fist point (hand frame). The weapon turns the way the hand turned,
+-- about the weapon point held at P, and that point stays at P (the handle never leaves the fist). Moving the hand along
+-- local mesh axis ax (the shaft; nil = no slide) slides the grip, by ds clamped to [dsMin, dsMax]; other moves are
+-- ignored (the weapon follows the hand). Returns rot, loc, ds.
+function M.turnInFist(rot, loc, fRot, fLoc, P, ax, dsMin, dsMax)
+	local R = M.rotMatrix(rot.Pitch, rot.Yaw, rot.Roll)
+	local F = M.rotMatrix(fRot.Pitch, fRot.Yaw, fRot.Roll)
+	local rows = {}
+	for i = 1, 3 do rows[i] = add3(scale(R[1], dot(R[i], F[1])), scale(R[2], dot(R[i], F[2])), scale(R[3], dot(R[i], F[3]))) end
+	local v, w = {P[1] - loc[1], P[2] - loc[2], P[3] - loc[3]}, {P[1] - fLoc[1], P[2] - fLoc[2], P[3] - fLoc[3]}
+	local u = {dot(R[1], v), dot(R[2], v), dot(R[3], v)} -- the held weapon point, weapon axes
+	local ds = 0.0
+	if ax ~= nil then
+		ds = dot(F[ax], w) - u[ax]
+		if dsMin ~= nil and ds < dsMin then ds = dsMin end
+		if dsMax ~= nil and ds > dsMax then ds = dsMax end
+		u[ax] = u[ax] + ds
+	end
+	local nr = M.matToRot(rows)
+	local N = M.rotMatrix(nr.Pitch, nr.Yaw, nr.Roll)
+	local h = add3(scale(N[1], u[1]), scale(N[2], u[2]), add3(scale(N[3], u[3]), {0, 0, 0}, {0, 0, 0}))
+	return nr, {P[1] - h[1], P[2] - h[2], P[3] - h[3]}, ds
+end
+
 return M
