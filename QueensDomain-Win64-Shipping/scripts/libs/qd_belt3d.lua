@@ -16,7 +16,7 @@ M.TAG = "qd_belt3d"
 M.HANG_CM = 8.0        -- model centre this far below the strap (M.HANG_UP false)
 M.HANG_UP = true       -- step 88 (user 2026-11-17): items stand above the ring (hanging below, the ring hid them)
 M.UP_GAP_CM = 2.0      -- gap between the strap top and the model's bottom when standing up
-M.RING_YAW = 95.0       -- deg: ring mesh turned about the vertical so its tail loops face backwards
+M.RING_YAW = -92.0     -- deg: ring mesh turned about the vertical so its three loops sit under the three front items (user 2026-12-06; was 95 = behind). Traced 2026-12-06: unturned loop centres at 58/90/128 deg -> -34/-2/+36 vs items at -33/0/+33
 M.RING_H_CM = 3.0      -- belt strap height
 M.TILT_DEG = 35.0      -- front of the model leans up toward the eyes (option belt_3d_tilt)
 M.PEEK_F = 0.6         -- peek items: smaller
@@ -208,7 +208,7 @@ local function buildStrap()
 		if sx == nil then return end
 		local c = newShape(mesh, nil)
 		if c == nil then return end
-		local ry = math.rad(M.RING_YAW) -- turn the loop so its buckle loops sit behind the waist
+		local ry = math.rad(M.RING_YAW) -- turn the loop so its buckle loops sit under the front cards
 		local cy, sy2 = math.cos(ry), math.sin(ry)
 		setRel(c, lx * cy - ly * sy2, lx * sy2 + ly * cy, lz, 90.0, M.RING_YAW, 0.0, sx, sy, sz)
 		addStrap(c)

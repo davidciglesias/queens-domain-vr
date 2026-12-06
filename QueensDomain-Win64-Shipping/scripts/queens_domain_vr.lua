@@ -316,6 +316,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "belt_panic_heal", label = "Panic heal: the use-item button always uses the heal card's item; next / previous item only scroll the belt (needs the heal card)", initialValue = true },
 			{ widgetType = "checkbox", id = "belt_ammo_card", label = "Belt ammo card: shots left for a held energy weapon (small centre card; also on the weapon cards)", initialValue = false },
 			{ widgetType = "checkbox", id = "belt_3d", label = "Belt 3D skin (experimental): item models hang from a belt ring, a golden rim marks the item your hand would grab (cyan = the use-button item); no cards", initialValue = true },
+			{ widgetType = "checkbox", id = "belt_lantern", label = "Lantern hangs on your left hip while equipped", initialValue = true }, -- step 158 (libs/qd_lantern.lua)
 			{ widgetType = "slider_float", id = "shoulder_zone_low", label = "Shoulder switch zone: lowest hand height (cm below the eyes)", initialValue = 24.0, range = {12.0, 40.0} },
 			{ widgetType = "slider_float", id = "grab_point_fwd", label = "Grab point: cm in front of the controller (toward the fingertips, 0 = palm)", initialValue = 3.894, range = {0.0, 14.0} },
 			{ widgetType = "slider_float", id = "belt_3d_size", label = "3D belt model size: cm (longest side)", initialValue = 8.381, range = {6.0, 12.0} },
@@ -363,6 +364,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "pickup_beam_ray", label = "Pickup beam from the aiming hand to the targeted item", initialValue = false },
 			{ widgetType = "checkbox", id = "pickup_right_hand2", label = "X pickups aim with the right hand and fly into it (new layout: always; classic: while X is held)", initialValue = false },
 			{ widgetType = "checkbox", id = "secret_wall_buzz", label = "Left hand vibrates near a secret wall you can open from where you stand", initialValue = true }, -- step 143; r0.2.1 default on
+			{ widgetType = "checkbox", id = "lever_pull", label = "Pull levers by hand: grab the handle with the grab button and pull it over", initialValue = true }, -- step 157 (libs/qd_lever.lua)
 			{ widgetType = "checkbox", id = "lever_right_hand2", label = "X on levers, switches, chests and characters: aim with the right hand", initialValue = false }, -- step 124; s131: renamed, default off (headset 2026-11-22: right-hand X fired effects twice; left hand only)
 			{ widgetType = "slider_float", id = "item_view_cm", label = "Distance from the eyes (cm)", initialValue = 50.0, range = {10.0, 120.0} }, -- step 137
 			{ widgetType = "checkbox", id = "pickup_hide_showcase", label = "Hide the game's flat \"item comes to you\" display after a pickup (the item is already in your hand)", initialValue = true },
@@ -602,12 +604,13 @@ pcall(function()
 	local byId, inGroup = {}, {}
 	for _, it in ipairs(layout) do if it.id ~= nil then byId[it.id] = it end end
 	local TOP = {
-		{ "=== Belt ===", { "belt_drop", "belt_fwd", "belt_side", "belt_body_yaw" } },
+		{ "=== Belt ===", { "belt_drop", "belt_fwd", "belt_side", "belt_body_yaw", "belt_lantern" } },
 		{ "=== Seated play ===", { "seated_play", "belt_drop_seated" } },
 		{ "=== Inventory ===", { "inv_shortcut" } },
 		{ "=== Healing items ===", { "heal_spot", "#Elbow heals (left and right)", "heal_er_fwd", "heal_er_out", "heal_er_up" } },
 		{ "=== Items shown in front of you ===", { "item_view_cm" } },
 		{ "=== Weapon grip ===", { "grip_adjust", "grip_adjust_reset" } }, -- r0.2.0: were under Developer (no group)
+		{ "=== Levers ===", { "lever_pull" } }, -- step 157
 		{ "=== Secret walls ===", { "secret_wall_buzz" } }, -- r0.2.0 (user: was hidden under Advanced)
 		{ "=== Arm HUDs ===", { "#Left arm HUD (health etc., lower arm by the glove)", "arm_hud_lf_x", "arm_hud_lf_y", "arm_hud_lf_z", "arm_hud_lf_pitch", "arm_hud_lf_yaw", "arm_hud_lf_roll",
 			"#Right charge strip (lower arm by the glove)", "arm_hud_rf_x", "arm_hud_rf_y", "arm_hud_rf_z", "arm_hud_rf_pitch", "arm_hud_rf_yaw", "arm_hud_rf_roll" } },
@@ -4602,10 +4605,18 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
 		local okI, errI = pcall(T20.ik.tick, configui.getValue("ik_arms") == true and configui.getValue("6dof_right") == true, T20.ikPlay == true, delta)
 		if not okI and not T20.ikErr then T20.ikErr = true uevr.params.functions.log_info("[IK] error: " .. tostring(errI)) end
 	end
+	if T20.lever ~= nil then -- step 157
+		local okL, errL = pcall(T20.lever.tick, delta, regularPlayLast == true and configui.getValue("lever_pull") ~= false)
+		if not okL and not T20.leverErr then T20.leverErr = true uevr.params.functions.log_info("[PLEVER] error: " .. tostring(errL)) end
+	end
 	-- test 21: consumable belt (libs/qd_belt.lua), regular unpaused play only
 	if T20.belt ~= nil then
 		local okB, errB = pcall(regularPlayLast and T20.belt.tick or T20.belt.hideAll, delta)
 		if not okB and not T20.beltErr then T20.beltErr = true uevr.params.functions.log_info("[BELT] error: " .. tostring(errB)) end
+	end
+	if T20.lantern ~= nil then -- step 158: after the belt tick (reads its centre)
+		local okLn, errLn = pcall(T20.lantern.tick, delta, regularPlayLast == true and configui.getValue("belt_lantern") ~= false)
+		if not okLn and not T20.lanternErr then T20.lanternErr = true uevr.params.functions.log_info("[LANTERN] error: " .. tostring(errLn)) end
 	end
 	if T20.shoulder ~= nil then
 		if regularPlayLast then pcall(T20.shoulder.tick, delta) else T20.shoulder.reset() end
@@ -5378,6 +5389,19 @@ pcall(function()
 		log = function(m) uevr.params.functions.log_info(m) end})
 	QD.belt = T20.belt
 end)
+-- step 157: pull levers by hand (libs/qd_lever.lua; option lever_pull). Its onXInput runs before the shoulder/belt.
+pcall(function()
+	T20.lever = require("libs/qd_lever")
+	T20.lever.init({uevrUtils = uevrUtils, controllers = controllers, configui = configui, hr = reusable_hit_result,
+		log = function(m) uevr.params.functions.log_info(m) end})
+	QD.lever = T20.lever
+end)
+-- step 158: the lantern accessory on the belt's left hip (libs/qd_lantern.lua; option belt_lantern)
+pcall(function()
+	T20.lantern = require("libs/qd_lantern")
+	T20.lantern.init({uevrUtils = uevrUtils, belt = T20.belt, controllers = controllers, configui = configui, hr = reusable_hit_result, log = function(m) uevr.params.functions.log_info(m) end})
+	QD.lantern = T20.lantern
+end)
 -- step 122e: status effect overlays -> camera post-process (libs/qd_statusfx.lua, option status_fx_eyes)
 pcall(function()
 	T20.statusfx = require("libs/qd_statusfx")
@@ -5554,6 +5578,8 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
 	if inputIndex ~= nil and user_index ~= inputIndex then return end -- skip the 2nd, all-zero call (see main callback)
 	pcall(T20.physCapture, state.Gamepad)
 	pcall(T20.gaInput, state.Gamepad) -- step 148: grip adjust chord
+	if T20.lever ~= nil then pcall(T20.lever.onXInput, state) end -- step 157: first, so a lever grab swallows its button
+	if T20.lantern ~= nil then pcall(T20.lantern.onXInput, state) end -- step 159: left grab at the hip lantern
 	if T20.shoulder ~= nil then pcall(T20.shoulder.onXInput, state) end
 	if T20.belt ~= nil then pcall(T20.belt.onXInput, state) end
 	local okM, errM = pcall(T20.remap, state)

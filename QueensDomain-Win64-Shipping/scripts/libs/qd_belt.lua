@@ -1004,6 +1004,7 @@ end
 
 M.itemModel = itemModel -- step 82: the 3D skin (libs/qd_belt3d.lua, M.skin) reads the same models
 M.skin = nil
+M.ctr = {x = 0.0, y = 0.0, z = 0.0, yaw = 0.0, t = -1.0} -- step 158: written every belt tick
 
 -- the card's 3D model follows its item; no model -> the icon shows instead
 local function setModel(slot)
@@ -1463,6 +1464,8 @@ function M.tick(dt)
 	M.fwdLive, M.sideLive = bf, bs
 	local cx, cy = M.anchor(hp.X, hp.Y, S.yaw, bf, bs)
 	local cz = hp.Z - drop
+	local ctr = M.ctr -- step 158: belt centre for other belt-worn things (libs/qd_lantern.lua)
+	ctr.x, ctr.y, ctr.z, ctr.yaw, ctr.t = cx, cy, cz, S.yaw, os.clock()
 	local fx, fy = math.cos(math.rad(S.yaw)), math.sin(math.rad(S.yaw)) -- belt forward (mouth point below)
 	-- layout
 	local angs = S.cardAng -- step 67: filled by refresh (M.layout)
