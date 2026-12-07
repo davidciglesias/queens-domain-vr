@@ -15,9 +15,21 @@ M.MAT = "Material /Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial" -- 
 M.TAG = "qd_belt3d"
 M.HANG_CM = 8.0        -- model centre this far below the strap (M.HANG_UP false)
 M.HANG_UP = true       -- step 88 (user 2026-11-17): items stand above the ring (hanging below, the ring hid them)
-M.UP_GAP_CM = -3.0     -- strap top to the model's bottom when standing up: -RING_H_CM = the model stands down through its loop (user 2026-12-06: +2 floated above it)
+M.UP_GAP_CM = -2.0     -- strap top to the model's bottom when standing up: -RING_H_CM = the model stands down through its loop (user 2026-12-06: +2 floated above it)
 M.RING_YAW = -92.0     -- deg: ring mesh turned about the vertical so its three loops sit under the three front items (user 2026-12-06; was 95 = behind). Traced 2026-12-06: unturned loop centres at 58/90/128 deg -> -34/-2/+36 vs items at -33/0/+33
-M.RING_H_CM = 3.0      -- belt strap height
+M.RING_H_CM = 2.0      -- belt strap height (step 162: 3 -> 2, smaller loops; user 2026-12-07)
+M.LOOP_RAW_DEG = { 63.0, 90.0, 118.0 } -- the ring mesh's loop centres before RING_YAW. Step 164: fitted on fake-VR top-down shots 2026-12-07 (the 58/128 trace put the side items outside their loops)
+M.LOOP_SNAP_DEG = 10.0 -- a belt item this close to a loop stands exactly in it
+M.LOOP_R_F = 0.86      -- step 167: where a loop item crosses the strap / belt radius (0.96 = the loop tips, items looked unheld; fitted top-down 2026-12-07)
+M.LOOP_W_CM = 6.5      -- step 167: a loop item is at most this wide across (the loop opening; wide items covered the next loops)
+M.LOOP_LAB_CM = 3.0    -- step 167: a loop item's count label sits this far outside its crossing
+M.LOOPS = false        -- step 168 (user: 'remove the loops and move the items closer'): plain strap, front items straddle it (true = step 161-167 loop mesh)
+M.FRONT_MAX_DEG = 55.0 -- step 170: 40 -> 55 (5 items reach 48 deg); step 168: without loops, items this close to the front sit on the strap like loop items did
+M.FRONT_R_F = 1.0      -- step 168: where a front item crosses the strap / belt radius (on the strap)
+M.FRONT_W_CM = 8.5     -- step 170: 10 -> 8.5, 5 items are 24 deg (~10 cm) apart; step 168: a front item is at most this wide across
+M.LOOP_F = 1.25        -- items standing in a loop: size factor (0.8 tried 2026-12-07; step 165, user: bigger)
+M.LOOP_TILT_DEG = 10.0 -- step 165 (user: loop items 'look too much towards us'): they lean back at most this, not the belt tilt
+M.LOOP_SINK_F = 0.35   -- step 167 (user: 'loops don't hold them', gap to the belt): this part of a loop item's height hangs below the strap middle (0 = stood on it)
 M.TILT_DEG = 35.0      -- front of the model leans up toward the eyes (option belt_3d_tilt)
 M.PEEK_F = 0.6         -- peek items: smaller
 M.HOVER_F = 1.25
@@ -26,7 +38,8 @@ M.LABEL_K = 0.6        -- count label scale vs a card
 M.MIN_CM = 1.5         -- thinnest extent of a flat model
 M.MAX_CM = 14.0        -- longest side cap when widening a flat model
 M.TIE_R_CM = 0.3
-M.BAND_DEG0, M.BAND_DEG1, M.BAND_SEG_DEG = -110.0, 110.0, 12.0 -- cube band fallback (front arc)
+M.BAND_DEG0, M.BAND_DEG1, M.BAND_SEG_DEG = -180.0, 180.0, 10.0 -- cube band strap (step 169: full ring; was the -110..110 front arc)
+M.BAND_T_CM = 0.6      -- step 169: strap thickness (was 0.4)
 local C_GOLD = {R = 1.0, G = 0.72, B = 0.1, A = 1.0}
 local C_CYAN = {R = 0.35, G = 0.85, B = 1.0, A = 1.0}
 local C_GREY = {R = 0.55, G = 0.55, B = 0.55, A = 1.0}
@@ -100,6 +113,32 @@ function M.tieXform(halfZ, ox, oy, oz, len, up)
 	return s, -ox * s, -oy * s, (up and len / 2 or -len / 2) - oz * s
 end
 -- step 88: model centre height vs the strap centre (pure): above the strap by half the model + a gap, else hanging below
+-- step 161 (pure): the loop angle (deg, belt frame) an item at ang stands in, or nil
+function M.loopAng(ang)
+	if type(ang) ~= "number" then return nil end
+	if not M.LOOPS then return math.abs(ang) <= M.FRONT_MAX_DEG and ang or nil end -- step 168: front items stand on the strap where they are
+	for i = 1, #M.LOOP_RAW_DEG do
+		local la = M.LOOP_RAW_DEG[i] + M.RING_YAW
+		if math.abs(ang - la) <= M.LOOP_SNAP_DEG then return la end
+	end
+	return nil
+end
+-- step 167: now about where it crosses the strap (LOOP_SINK_F). Was step 162: an item standing in a loop tilts toward the eyes about its BASE (it tilted about its centre, which swung the
+-- base ~2 cm out past the loop). Base on the loop middle at the strap's bottom + UP_GAP; h = the model's half height.
+-- Returns the pivot's radius and dz. Pitch +t turns local up into (-sin t outward, cos t up).
+function M.loopTilt(tiltDeg) return math.min(tiltDeg or 0.0, M.LOOP_TILT_DEG) end
+function M.loopCentre(r, h, tiltDeg)
+	local t = math.rad(tiltDeg or 0.0)
+	local u = h * (1.0 - 2.0 * M.LOOP_SINK_F) -- step 167: centre above the strap crossing, which sits on the loop middle; tilts about it
+	return r * (M.LOOPS and M.LOOP_R_F or M.FRONT_R_F) - u * math.sin(t), u * math.cos(t)
+end
+-- step 167 (pure): narrow a loop item to the loop opening (model X/Y across, Z up). Returns scale, longest size
+function M.loopFit(sc, hx, hy, hz)
+	local w = 2.0 * math.max(hx, hy) * sc
+	local wMax = M.LOOPS and M.LOOP_W_CM or M.FRONT_W_CM
+	if w > wMax then sc = sc * wMax / w end
+	return sc, 2.0 * math.max(hx, hy, hz) * sc
+end
 function M.hangDz(sizeCm, up)
 	if up then return M.RING_H_CM / 2 + M.UP_GAP_CM + sizeCm / 2 end
 	return -M.HANG_CM
@@ -199,6 +238,7 @@ local function buildStrap()
 	S3.nStrap, S3.ring = 0, false
 	local R = radius()
 	local ok = pcall(function()
+		if not M.LOOPS then return end -- step 168: plain band, no loop mesh
 		local mesh = D.uevrUtils.find_instance_of("Class /Script/Engine.StaticMesh", M.RING_MESH)
 		if mesh == nil then return end
 		local b = mesh:GetBounds()
@@ -219,7 +259,7 @@ local function buildStrap()
 	for k = 1, n do
 		local c = newShape(M.CUBE, C_LEATHER)
 		if c ~= nil then
-			setRel(c, BAND.x[k], BAND.y[k], 0.0, 0.0, BAND.yaw[k], 0.0, 0.4 / 100, BAND.len[k] / 100, M.RING_H_CM / 100)
+			setRel(c, BAND.x[k], BAND.y[k], 0.0, 0.0, BAND.yaw[k], 0.0, BAND.len[k] / 100, M.BAND_T_CM / 100, M.RING_H_CM / 100) -- step 169: length on the cube's X = along yaw = the tangent (Y made them radial spokes)
 			addStrap(c)
 		end
 	end
@@ -405,7 +445,10 @@ local function relayout(c, s, ang, hlOn, selOn, held, hasM, peek, moveOnly)
 	local up = M.HANG_UP
 	local key, bf, mf = M.hullState(hlOn, selOn, peek, held, s.noUse == true)
 	local pf = peek and M.PEEK_F or 1.0
-	local px, py = M.slotLocal(ang, R, 0)
+	local la = nil -- step 161: front items stand in the ring's loops
+	if up and not peek and s.shLx == nil and not s.glove then la = M.loopAng(ang) end
+	if la ~= nil then pf = pf * M.LOOP_F end
+	local px, py = M.slotLocal(la or ang, R, 0)
 	local bz = 0.0 -- step 117: shoulder heal items stand on their own chain point (s.shL*, belt-local)
 	c.shx, c.shy, c.shz = s.shLx, s.shLy, s.shLz
 	if s.shLx ~= nil then px, py, bz = s.shLx, s.shLy, s.shLz end
@@ -415,8 +458,10 @@ local function relayout(c, s, ang, hlOn, selOn, held, hasM, peek, moveOnly)
 		local hx, hy, hz = m.ex or m.half, m.ey or m.half, m.ez or m.half
 		sc = (M.fit(hx, hy, hz, S3.size) or 1.0) * mf * pf
 		sizeNow = 2 * math.max(hx, hy, hz) * sc
+		if la ~= nil then sc, sizeNow = M.loopFit(sc, hx, hy, hz) end
 	end
 	local dz = M.hangDz(sizeNow, up) -- step 88: model centre above (or below) the strap
+	c.inLoop = la ~= nil
 	local tieUp = up
 	if s.shLx ~= nil then dz, tieUp = M.shoulderDz(sizeNow), false end -- step 121: hangs below the shoulder point
 	if s.glove then dz = 0.0 end -- step 122: glove heals sit on their point (no chain)
@@ -449,11 +494,17 @@ local function relayout(c, s, ang, hlOn, selOn, held, hasM, peek, moveOnly)
 			arrowColor(c, hlOn and C_GOLD or C_TAN)
 		end
 	end
+	c.loopLr = nil -- step 167: label follows a loop item
 	if hasM and not held then
 		local longest = sizeNow
-		local mx, my, mz = M.slotLocal(ang, R, dz)
+		local mx, my, mz = M.slotLocal(la or ang, R, dz)
+		if la ~= nil then -- step 162: base in the loop, tilt about it
+			local lr, ldz = M.loopCentre(R, (m.ez or m.half or sizeNow / 2 / sc) * sc, M.loopTilt(S3.tilt))
+			mx, my, mz = M.slotLocal(la, lr, ldz)
+			c.loopLr, c.loopZ = lr, ldz
+		end
 		if s.shLx ~= nil then mx, my, mz = px, py, bz + dz end
-		local p, yw, rl = M.modelRot(ang, S3.tilt)
+		local p, yw, rl = M.modelRot(la or ang, la ~= nil and M.loopTilt(S3.tilt) or S3.tilt) -- step 165: a loop item faces out along its loop, leaning back less
 		if s.shLx ~= nil and s.shYaw ~= nil then yw = yw + s.shYaw end -- step 120: shoulder items face with the body
 		setRel(c.pivot, mx, my, mz, p, yw, rl, 1.0, 1.0, 1.0)
 		if moveOnly then goto label end -- step 153: model + hull sit on the pivot (unchanged)
@@ -489,7 +540,8 @@ local function relayout(c, s, ang, hlOn, selOn, held, hasM, peek, moveOnly)
 		labK = S3.size / px64 * pf
 		ldz, lr = dz, R - 1.5
 	end
-	local lx, ly, lz = M.slotLocal(ang, lr, ldz)
+	if hasM and c.loopLr ~= nil and la ~= nil then lr, ldz = c.loopLr + M.LOOP_LAB_CM, c.loopZ + sizeNow / 2 + 1.0 end
+	local lx, ly, lz = M.slotLocal(la or ang, lr, ldz)
 	if s.shLx ~= nil then lx, ly, lz = px, py + (ang < 0 and -2.0 or 2.0), bz + ldz end
 	if c.lab ~= s.comp then
 		c.lab = s.comp
@@ -552,7 +604,7 @@ function M.slot(i, s, ang, hlOn, selOn, want)
 	-- step 120c (Test 87: a held shoulder item was re-hidden every frame; shoulder slots re-lay out each frame and reset
 	-- the cache): the belt owns a held mesh's visibility; cache unknown so release re-applies it
 	if held then c.vMesh = nil else setV(c, "vMesh", hasM and s.mesh or nil, on and hasM) end
-	setV(c, "vTie", c.tie, on and not s.glove) -- step 122: glove heals have no chain
+	setV(c, "vTie", c.tie, on and not s.glove and not c.inLoop) -- step 122: glove heals have no chain; step 162: loop items stand in their loop
 	if c.hull ~= nil then setV(c, "vHull", c.hull, on and hasM and c.hullKey ~= nil and M.hullState(hlOn, selOn, peek, held, s.noUse == true) ~= nil) end
 	local xOn = on and not peek and s.noUse == true -- step 120
 	if c.x1 ~= nil then setV(c, "vX1", c.x1, xOn) end

@@ -39,7 +39,7 @@ do -- geometry
 	check("invalid nan", not m.valid(bad))
 	check("invalid huge box", not m.valid({ id = 1, px = 0, py = 0, pz = 0, x0 = -400, y0 = 0, z0 = 0, x1 = 400, y1 = 1, z1 = 1, alpha = 0 }))
 	check("grabDeg up half ok", m.grabDeg(c, 10, 0, 25) ~= nil)
-	check("grabDeg below hub refused while up", m.grabDeg(c, 10, 0, -25) == nil)
+	check("grabDeg below hub ok while up (step 163: any point)", m.grabDeg(c, 10, 0, -25) ~= nil)
 	check("grabDeg below hub ok while down", m.grabDeg(lever(1.0), 10, 0, -25) ~= nil)
 	check("grabDeg far refused", m.grabDeg(c, 0, 0, 40 + m.REACH_CM + 1) == nil)
 	check("grabDeg reach ok", m.grabDeg(c, 0, 0, 40 + m.REACH_CM - 1) ~= nil)
@@ -55,20 +55,25 @@ do -- pull down: follows the hand, ratchets, completes at the bottom
 	m.step(T, inp, out)
 	check("grab", out.grabbed and out.holding and out.hand == 2 and out.target == 1.0 and out.from == 0.0)
 	inp.hands[2].edge = false
+	local room = 160 * m.ROOM_F
+	local half = 10 + room / 2
 	local clicks = 0
-	for d = 12, 90, 2 do
+	for d = 12, half - 1, 2 do
 		at(inp.hands[2], d)
 		m.step(T, inp, out)
 		if out.ratchet then clicks = clicks + 1 end
 	end
+	at(inp.hands[2], half)
+	m.step(T, inp, out)
+	if out.ratchet then clicks = clicks + 1 end
 	check("halfway alpha 0.5", near(out.alpha, 0.5, 1e-9) and near(out.progress, 0.5, 1e-9))
-	at(inp.hands[2], 92) -- just past half: the 4th detent (exactly 90 deg can round to a hair under)
+	at(inp.hands[2], half + 2) -- just past half: the 4th detent (exactly half can round to a hair under)
 	m.step(T, inp, out)
 	if out.ratchet then clicks = clicks + 1 end
 	check("4 clicks by half", clicks == 4)
-	swing(T, inp, out, 2, 90, 60)
-	check("back up follows", near(out.alpha, 50 / 160, 1e-9) and out.holding)
-	swing(T, inp, out, 2, 60, 170)
+	swing(T, inp, out, 2, half + 2, half - 28)
+	check("back up follows", near(out.alpha, (half - 38) / room, 1e-9) and out.holding)
+	swing(T, inp, out, 2, math.floor(half - 28), 170)
 	check("completes at the bottom", out.completed and not out.holding and near(out.alpha, 1.0) and not out.ratchet)
 end
 
@@ -97,9 +102,9 @@ do -- two-state: a lever that is down pushes back up
 	m.step(T, inp, out)
 	check("grab down lever", out.grabbed and out.target == 0.0 and out.from == 1.0)
 	inp.hands[1].edge = false
-	swing(T, inp, out, 1, 170, 90)
+	swing(T, inp, out, 1, 170, 170 - 80 * m.ROOM_F)
 	check("push up halfway", near(out.alpha, 0.5, 1e-9))
-	swing(T, inp, out, 1, 90, 10)
+	swing(T, inp, out, 1, math.floor(170 - 80 * m.ROOM_F), 10)
 	check("push up completes", out.completed and near(out.alpha, 0.0))
 end
 
@@ -126,11 +131,15 @@ do -- hold endings
 		return T, out, inp
 	end
 	local T, out, inp = grabbed()
-	inp.hands[1].x = inp.hands[1].x + 30
+	swing(T, inp, out, 1, 20, 50)
+	local a1 = out.alpha
+	at(inp.hands[1], 50, 45) -- tracking glitch: 15 cm in one frame
 	m.step(T, inp, out)
-	check("jump", out.ended == "jump")
+	check("jump skips, holds on", out.holding and out.skipped and near(out.alpha, a1, 1e-9))
+	at(inp.hands[1], 52, 45) m.step(T, inp, out)
+	check("after a jump it follows on without a snap", out.holding and out.alpha > a1 and out.alpha < a1 + 0.05)
 	T, out, inp = grabbed()
-	for _ = 1, 20 do inp.hands[1].x = inp.hands[1].x + 4 m.step(T, inp, out) if out.ended then break end end
+	for _ = 1, 60 do inp.hands[1].x = inp.hands[1].x + 4 m.step(T, inp, out) if out.ended then break end end
 	check("slips off the box", out.ended == "slipped")
 	T, out, inp = grabbed()
 	inp.cand = nil
@@ -142,6 +151,9 @@ do -- hold endings
 	check("tracking", out.ended == "tracking")
 	T, out, inp = grabbed()
 	inp.dt = 0.5
+	m.step(T, inp, out)
+	check("frame hitch holds on", out.holding and out.skipped)
+	inp.dt, inp.ok = 0.016, false
 	m.step(T, inp, out)
 	check("context", out.ended == "context")
 	T, out, inp = grabbed()
@@ -194,6 +206,51 @@ do -- floor lever: leans along ax (+X here) at rest, pulled over to the other si
 	check("floor pushes back", out.completed and near(out.alpha, 0.0))
 end
 
+do -- step 163: floor levers: in reach from above the footprint, pulled by the hand's travel, tip from the handle length
+	local function floor(alpha) local c = lever(alpha) c.z0, c.ax, c.ay, c.top, c.bottom = 0, 1.0, 0.0, 30.0, 150.0 return c end
+	local c = floor(0.0)
+	check("floor reach high above", m.grabDeg(c, 0, 0, 40 + m.FLOOR_UP_CM - 1) ~= nil)
+	check("floor too high", m.grabDeg(c, 0, 0, 40 + m.FLOOR_UP_CM + 1) == nil)
+	check("floor beside the footprint", m.grabDeg(c, 40 + m.FLOOR_XY_CM - 1, 0, 60) ~= nil and m.grabDeg(c, 40 + m.FLOOR_XY_CM + 1, 0, 60) == nil)
+	c.L = 50
+	local x, y, z = m.tip(c, 0.0)
+	check("floor tip at rest leans +ax", near(x, 50 * math.sin(math.rad(60))) and near(y, 0) and near(z, 25))
+	x, y, z = m.tip(c, 1.0)
+	check("floor tip pulled leans -ax", near(x, -50 * math.sin(math.rad(60))) and near(z, 25))
+	local T, out = m.newTracker(), {}
+	local inp = { dt = 0.016, ok = true, cand = c, hands = hands() }
+	local h = inp.hands[1]
+	h.x, h.y, h.z, h.edge, h.down = 20, 0, 110, true, true -- standing, hand 70 cm over the box
+	m.step(T, inp, out)
+	check("floor grab from standing", out.grabbed)
+	h.edge = false
+	for _ = 1, 30 do h.x = h.x - 1 m.step(T, inp, out) end
+	check("floor follows the hand's travel", out.holding and near(out.alpha, 30 / m.FLOOR_SWEEP_CM, 1e-9))
+	for _ = 1, 30 do h.x = h.x - 1 m.step(T, inp, out) if not out.holding then break end end
+	check("floor sweep completes", out.completed and near(out.alpha, 1.0))
+end
+
+do -- step 163: wall lever with a measured handle: the hold takes the tip, wherever the hand is
+	local c = lever(0.0)
+	c.L, c.nx, c.ny = 40, 1.0, 0.0
+	local tx, ty, tz = m.tip(c, 0.0)
+	check("wall tip up", near(tx, 40 * math.sin(math.rad(10))) and near(tz, 40 * math.cos(math.rad(10))))
+	local T, out = m.newTracker(), {}
+	local inp = { dt = 0.016, ok = true, cand = c, hands = hands() }
+	local h = inp.hands[2]
+	h.x, h.y, h.z, h.edge, h.down = 30, 0, 60, true, true
+	m.step(T, inp, out)
+	check("wall grab off the tip", out.grabbed and near(T.deg0, 10) and near(T.ox, tx - 30) and near(T.oz, tz - 60))
+	h.edge = false
+	local hx, hz = h.x, h.z
+	for d = 12, 90, 2 do
+		local px, pz = 40 * math.sin(math.rad(d)), 40 * math.cos(math.rad(d))
+		h.x, h.z = hx + px - tx, hz + pz - tz
+		m.step(T, inp, out)
+	end
+	check("wall tip swing follows", out.holding and near(out.alpha, 0.5, 1e-6))
+end
+
 do -- reach grab: from 30 cm outside the box, the box point nearest the hand moves with the hand
 	local T, out = m.newTracker(), {}
 	local inp = { dt = 0.016, ok = true, cand = lever(0.0), hands = hands() }
@@ -209,7 +266,7 @@ do -- reach grab: from 30 cm outside the box, the box point nearest the hand mov
 	h.x, h.y, h.z, h.edge = 70, 0, 10, true
 	m.step(T, inp, out)
 	h.edge = false
-	for _ = 1, 10 do h.x = h.x + 4 m.step(T, inp, out) end
+	for _ = 1, 40 do h.x = h.x + 4 m.step(T, inp, out) if out.ended then break end end
 	check("reach hold slips once the point leaves the box", out.ended == "slipped" or not out.holding)
 end
 

@@ -13,7 +13,7 @@ local M = {}
 M.GRAB_CM = 12.0     -- hand within this of the lever mesh's box: on the lever (wins over belt / lantern grabs)
 M.REACH_CM = 40.0    -- step 160: reach grab up to this far off the box (reaching in, the lever's collision pushes the body
                      -- back; user 2026-12-06): the hold drives the box point nearest the hand, moved by the hand
-M.SLIP_CM = 30.0     -- a held hand this far outside the box slips off
+M.SLIP_CM = 100.0    -- a held point this far outside the box slips off (step 162: 30 dropped push-backs at 0-35%; user 2026-12-07: the hold must stick)
 M.MAX_SPEED = 600.0  -- cm/s: a held hand faster than this (+1 cm per frame) jumped (tracking glitch)
 M.MAX_DT = 0.10
 M.COMMIT = 0.60      -- let go past this fraction of the swing: the lever carries on and completes
@@ -22,7 +22,14 @@ M.SETTLE_S = 0.25
 M.MIN_RADIAL = 6.0   -- cm from the hub: no usable angle closer in (the lever holds still)
 M.TOP_DEG, M.BOTTOM_DEG = 10.0, 170.0 -- hand angle from straight up at the handle's two ends
 M.MIN_ROOM_DEG = 60.0 -- a grab near the far end still needs this much swing to finish
-M.GRAB_MAX_DEG = 110.0 -- grab the handle's half: at most this far from straight up to pull down (from down to push up)
+M.ROOM_F = 1.0       -- the swing to finish, as a fraction of the way to the handle's far end (0.75 tried 2026-12-07: user wants a full pull that sticks, not a shorter one)
+M.GRAB_MAX_DEG = 180.0 -- grab the handle's half: at most this far from straight up to pull down (step 163: 110 -> 180, any point grabs; user 2026-12-07: too precise)
+-- step 163 (user 2026-12-07: floor levers needed crouching and a precise angle; the left hand down there grabbed belt items
+-- and the press threw the weapon): a floor lever is in reach with the hand anywhere above its footprint, and the pull is
+-- the hand's travel along the lean axis, not an angle about the hub
+M.FLOOR_XY_CM = 30.0   -- floor lever: hand within this of the box's footprint seen from above...
+M.FLOOR_UP_CM = 100.0  -- ...and from 10 cm below the box up to this far above its top
+M.FLOOR_SWEEP_CM = 45.0 -- floor lever: hand travel along the lean axis for the whole swing
 M.FLOOR_TILT_DEG = 60.0 -- floor levers (flat, wide mesh): the handle leans this far from upright at either end
 
 local function len(x, y, z) return math.sqrt(x * x + y * y + z * z) end
@@ -51,6 +58,33 @@ function M.handDeg(c, x, y, z)
 	if r < M.MIN_RADIAL then return nil end
 	return math.deg(math.acos(math.max(-1.0, math.min(1.0, dz / r))))
 end
+-- the handle's angle (handDeg scale) at handle position a (0..1)
+function M.handleDeg(c, a) local t, b = c.top or M.TOP_DEG, c.bottom or M.BOTTOM_DEG return t + (b - t) * a end
+-- step 163: the handle tip at position a, from the measured length c.L (and c.nx, c.ny: the wall lever's swing direction,
+-- horizontal); nil without c.L
+function M.tip(c, a)
+	if c.L == nil then return nil end
+	local d = math.rad(M.handleDeg(c, a))
+	if c.ax ~= nil then
+		local th = math.rad(90.0) - d -- lean from upright toward +ax
+		return c.px + c.L * math.sin(th) * c.ax, c.py + c.L * math.sin(th) * c.ay, c.pz + c.L * math.cos(th)
+	end
+	return c.px + c.L * math.sin(d) * (c.nx or 0.0), c.py + c.L * math.sin(d) * (c.ny or 0.0), c.pz + c.L * math.cos(d)
+end
+-- step 163: floor lever reach: horizontal distance to the box footprint (nil when out of reach)
+function M.floorDist(c, x, y, z)
+	if z < c.z0 - 10.0 or z > c.z1 + M.FLOOR_UP_CM then return nil end
+	local dx = math.max(c.x0 - x, 0.0, x - c.x1)
+	local dy = math.max(c.y0 - y, 0.0, y - c.y1)
+	local d = math.sqrt(dx * dx + dy * dy)
+	if d > M.FLOOR_XY_CM then return nil end
+	return d
+end
+-- hold measure: a wall lever's hand angle about the hub; a floor lever's hand travel (cm) against its lean axis
+function M.holdPos(c, x, y, z)
+	if c.ax ~= nil then return -((x - c.px) * c.ax + (y - c.py) * c.ay) end
+	return M.handDeg(c, x, y, z)
+end
 -- the point of c's box nearest to a point (the point itself inside)
 function M.boxNearest(c, x, y, z)
 	return math.max(c.x0, math.min(c.x1, x)), math.max(c.y0, math.min(c.y1, y)), math.max(c.z0, math.min(c.z1, z))
@@ -58,6 +92,11 @@ end
 -- a grab here: hand within REACH_CM of the box, its nearest box point on the handle's half (up while it is up, down
 -- while it is down); returns deg, dist
 function M.grabDeg(c, x, y, z)
+	if c.ax ~= nil then
+		local fd = M.floorDist(c, x, y, z)
+		if fd == nil then return nil end
+		return M.holdPos(c, x, y, z), fd
+	end
 	local d = M.boxDist(c, x, y, z)
 	if d > M.REACH_CM then return nil end
 	local deg = M.handDeg(c, M.boxNearest(c, x, y, z))
@@ -85,21 +124,30 @@ local function fill(T, out)
 	out.hand, out.id, out.alpha, out.progress, out.from, out.target = T.active, T.id, T.alpha, T.u, T.a0, T.target
 end
 function M.step(T, inp, out)
-	out.grabbed, out.completed, out.ratchet, out.ended = false, false, false, nil
+	out.grabbed, out.completed, out.ratchet, out.ended, out.skipped = false, false, false, nil, false
 	local ctx = inp.ok == true and type(inp.dt) == "number" and inp.dt > 0 and inp.dt <= M.MAX_DT
 	local c = inp.cand
 	if T.active > 0 then
 		local h = inp.hands[T.active]
 		local why = nil
-		if not ctx then why = "context"
+		-- step 162 (user 2026-12-07: the lever must stay on the hand while held): a frame hitch or a tracking jump no
+		-- longer ends the hold; that frame is skipped and the hold carries on from the new hand place (no snap)
+		local skip = false
+		if inp.ok ~= true then why = "context"
 		elseif c == nil or c.id ~= T.id then why = "lost"
 		elseif not h.tracked then why = "tracking"
 		elseif not h.down then why = "released"
-		elseif len(h.x - T.qx, h.y - T.qy, h.z - T.qz) > M.MAX_SPEED * inp.dt + 1.0 then why = "jump"
+		elseif not ctx then skip = true
+		elseif len(h.x - T.qx, h.y - T.qy, h.z - T.qz) > M.MAX_SPEED * inp.dt + 1.0 then skip = true
 		elseif M.boxDist(c, h.x + T.ox, h.y + T.oy, h.z + T.oz) > M.SLIP_CM then why = "slipped" end
-		if why == nil then
+		if skip then
 			T.qx, T.qy, T.qz = h.x, h.y, h.z
-			local deg = M.handDeg(c, h.x + T.ox, h.y + T.oy, h.z + T.oz) -- the grabbed point moves with the hand
+			local deg = M.holdPos(c, h.x + T.ox, h.y + T.oy, h.z + T.oz)
+			if deg ~= nil then T.deg0 = deg - ((T.target > T.a0) and 1.0 or -1.0) * T.u * T.room end
+			out.skipped = true
+		elseif why == nil then
+			T.qx, T.qy, T.qz = h.x, h.y, h.z
+			local deg = M.holdPos(c, h.x + T.ox, h.y + T.oy, h.z + T.oz) -- the grabbed point moves with the hand
 			if deg ~= nil then
 				local dir = (T.target > T.a0) and 1.0 or -1.0
 				T.u = math.max(0.0, math.min(1.0, dir * (deg - T.deg0) / T.room))
@@ -128,11 +176,21 @@ function M.step(T, inp, out)
 			local h = inp.hands[best]
 			T.active, T.id, T.a0, T.alpha, T.u, T.furthest, T.deg0 = best, c.id, c.alpha, c.alpha, 0.0, 0, bestDeg
 			T.target = (c.alpha < 0.5) and 1.0 or 0.0
-			T.room = (T.target > T.a0) and math.max(M.MIN_ROOM_DEG, (c.bottom or M.BOTTOM_DEG) - bestDeg)
-				or math.max(M.MIN_ROOM_DEG, bestDeg - (c.top or M.TOP_DEG))
 			T.qx, T.qy, T.qz = h.x, h.y, h.z
-			local nx, ny, nz = M.boxNearest(c, h.x, h.y, h.z)
-			T.ox, T.oy, T.oz = nx - h.x, ny - h.y, nz - h.z -- reach grab: hand to its box point (0 on the box)
+			local tx, ty, tz = M.tip(c, c.alpha)
+			if c.ax ~= nil then -- step 163: floor lever: the hand's own travel
+				T.ox, T.oy, T.oz, T.room = 0.0, 0.0, 0.0, M.FLOOR_SWEEP_CM
+			else
+				if tx ~= nil then -- step 163: the hold takes the handle tip, wherever the hand is in reach
+					T.ox, T.oy, T.oz = tx - h.x, ty - h.y, tz - h.z
+					T.deg0 = M.handleDeg(c, c.alpha)
+				else
+					local nx, ny, nz = M.boxNearest(c, h.x, h.y, h.z)
+					T.ox, T.oy, T.oz = nx - h.x, ny - h.y, nz - h.z -- reach grab: hand to its box point (0 on the box)
+				end
+				T.room = math.max(M.MIN_ROOM_DEG, M.ROOM_F * ((T.target > T.a0) and ((c.bottom or M.BOTTOM_DEG) - T.deg0)
+					or (T.deg0 - (c.top or M.TOP_DEG))))
+			end
 			out.grabbed = true
 			fill(T, out)
 		end
@@ -163,7 +221,8 @@ M.DEFS = {
 	{ cls = "Lever_C", mesh = "Mesh", var = "AnimateLever_Anim_C5629A9D400A41257328D092B1B6EDEB",
 		update = "AnimateLever__UpdateFunc", timeline = "AnimateLever", locked = "Disabled" },
 	{ cls = "ElevatorLever_C", mesh = "gate_switch_00", var = "AnimateLeverPull_Anim_80B4E92C418E7EA672FB7F94F9D00D57",
-		update = "AnimateLeverPull__UpdateFunc", timeline = "AnimateLeverPull", locked = "Locked" },
+		update = "AnimateLeverPull__UpdateFunc", timeline = "AnimateLeverPull", locked = "Locked",
+		dbg = { "LockAnim_Anim_5888B04F45DF70F20EAE308F9EB0F5DB", "LeverAnimAdjust", "InteractPullAnimRan", "Position", "Locked" } },
 }
 M.PRESS_MATCH = "Switch"
 M.PROBE_CLASSES = { "Lever_C", "ElevatorLever_C" }
@@ -174,6 +233,7 @@ local S = {
 	list = {}, n = 0, scanT = 99.0, cls = {}, clsTry = -99.0,
 	cand = nil, held = nil, settle = nil, commit = nil,
 	near = { false, false }, nearPrev = { false, false }, reachT = { 0.0, 0.0 },
+	mk = { pv = nil, comp = nil, mid = nil, failT = -99.0, col = nil, cm = nil, shown = nil, loc = { X = 0.0, Y = 0.0, Z = 0.0 }, scl = { X = 1.0, Y = 1.0, Z = 1.0 } },
 	btn = { false, false }, edge = { false, false }, own = { false, false },
 	o1 = {}, o2 = {}, o3 = {},
 }
@@ -214,6 +274,27 @@ local function interactible(a, pawn)
 	return S.o1.result ~= false
 end
 
+-- step 161: the lever's parts that block the pawn stop doing so (reaching in, they pushed the body back; option
+-- lever_no_push). Pawn channel only: traces and the game's own interaction keep working. Logged once per lever.
+local ECC_PAWN, ECR_IGNORE, ECR_BLOCK = 2, 0, 2
+S.noPushed = {}
+local function noPush(e)
+	if D.configui.getValue("lever_no_push") == false or S.noPushed[e.id] then return end
+	S.noPushed[e.id] = true -- once per lever (entries are rebuilt when the scan order changes)
+	local cls = D.uevrUtils.get_class("Class /Script/Engine.PrimitiveComponent")
+	if cls == nil then return end
+	local arr = e.actor:K2_GetComponentsByClass(cls)
+	local names = {}
+	for _, c in ipairs(arr or {}) do
+		local okR, r = pcall(function() return c:GetCollisionResponseToChannel(ECC_PAWN) end)
+		if okR and r == ECR_BLOCK then
+			pcall(function() c:SetCollisionResponseToChannel(ECC_PAWN, ECR_IGNORE) end)
+			names[#names + 1] = c:get_fname():to_string()
+		end
+	end
+	log(string.format("%s: %d parts no longer block the body (%s)", e.name, #names, table.concat(names, ",")))
+end
+
 -- world box of a component from its local bounds (scan time only; new levers)
 local function worldBox(e, comp)
 	local mn, mx = {}, {}
@@ -242,6 +323,23 @@ local function worldBox(e, comp)
 			e.top, e.bottom = 90.0 - M.FLOOR_TILT_DEG, 90.0 + M.FLOOR_TILT_DEG
 		end
 	end
+	-- step 163: handle length for the tip marker. Floor: the box's reach along the lean axis is the resting handle's
+	-- lean; wall: the box top over the hub is the upright handle; swing direction = hub to box centre, seen from above
+	local up = e.z1 - e.pz
+	if e.ax ~= nil then
+		local reach = 0.0
+		for i = 0, 3 do
+			local x = (i % 2 == 0) and e.x0 or e.x1
+			local y = (i < 2) and e.y0 or e.y1
+			reach = math.max(reach, (x - e.px) * e.ax + (y - e.py) * e.ay)
+		end
+		e.L = math.max(reach / math.sin(math.rad(M.FLOOR_TILT_DEG)), 1.0)
+	else
+		e.L = math.max(up, e.pz - e.z0, 1.0)
+		local cx, cy = (e.x0 + e.x1) / 2 - e.px, (e.y0 + e.y1) / 2 - e.py
+		local n = math.sqrt(cx * cx + cy * cy)
+		if n > 2.0 then e.nx, e.ny = cx / n, cy / n else e.nx, e.ny = 0.0, 0.0 end
+	end
 end
 
 -- candidates: levers of a known family near the pawn that the game would let the player use now
@@ -267,12 +365,37 @@ local function scan(pawn)
 						e = { id = id, actor = a, comp = comp, def = def, name = cn, press = cn:find(M.PRESS_MATCH, 1, true) ~= nil, alpha = 0.0 } -- alpha read below; valid() needs a number
 						worldBox(e, comp)
 						if not M.valid(e) and not e.press then return end
+						pcall(noPush, e)
+						if e.ax == nil and e.nx == 0.0 and e.ny == 0.0 then -- box centred on the hub: assume it swings toward the player
+							local qx, qy = pl.X - e.px, pl.Y - e.py
+							local qn = math.sqrt(qx * qx + qy * qy)
+							if qn > 1.0 then e.nx, e.ny = qx / qn, qy / qn end
+						end
+						log(string.format("geom %s floor=%s L %.0f up %.0f box %.0fx%.0fx%.0f", cn, tostring(e.ax ~= nil), e.L or -1,
+							e.z1 - e.pz, e.x1 - e.x0, e.y1 - e.y0, e.z1 - e.z0))
+						if def.dbg ~= nil then -- step 163 discovery: which fields go with a handle drawn on the wrong side after a load
+							local parts = {}
+							for _, f in ipairs(def.dbg) do
+								local okF, v = pcall(function() return a[f] end)
+								parts[#parts + 1] = f:sub(1, 14) .. "=" .. (okF and tostring(v) or "?")
+							end
+							log(string.format("state %s pull %s | %s", cn, tostring(a[def.var]), table.concat(parts, " ")))
+						end
 					else -- a lever riding a lift moves with it: re-measure once it has
 						local p = e.comp:K2_GetComponentLocation()
 						if math.abs(p.X - e.px) + math.abs(p.Y - e.py) + math.abs(p.Z - e.pz) > 2.0 then worldBox(e, e.comp) end
 					end
 					local v = a[def.var]
 					e.alpha = (type(v) == "number" and v >= 0.0 and v <= 1.0) and v or 0.0
+					-- step 161: the handle can show a stale side (user 2026-12-07: the lift lever looked pulled the other way
+					-- until grabbed on its real side); redraw it from the game's float when that changed, unless we drive it
+					if e.drawn == nil or math.abs(e.drawn - e.alpha) > 0.01 then
+						if e ~= S.held and (S.settle == nil or S.settle.e ~= e) and e ~= S.pinE and not e.press then
+							pcall(function() a[def.update](a) end)
+							if e.drawn ~= nil then log(string.format("%s redrawn at %.2f (was %.2f)", e.name, e.alpha, e.drawn)) end
+						end
+						e.drawn = e.alpha
+					end
 					n = n + 1
 					S.list[n] = e
 				end)
@@ -315,7 +438,7 @@ function M.reset()
 	S.scanT = 99.0
 end
 
-function M.tick(dt, on)
+local function tickBody(dt, on)
 	if D == nil then return end
 	if not on then
 		if S.held ~= nil or S.settle ~= nil or S.n > 0 then M.reset() end
@@ -373,10 +496,10 @@ function M.tick(dt, on)
 			local d = M.boxDist(cand, hh.x, hh.y, hh.z)
 			if cand.press then nr = d <= M.REACH_CM
 			else nr = M.grabDeg(cand, hh.x, hh.y, hh.z) ~= nil end
-			if nr and d > M.GRAB_CM and yields(h) then nr = false end -- reaching: a belt item / the lantern there wins
+			if nr and d > M.GRAB_CM and cand.ax == nil and yields(h) then nr = false end -- reaching: a belt item / the lantern there wins (step 163: not over a floor lever)
 		end
 		S.near[h] = nr
-		if nr and not S.nearPrev[h] and now - S.reachT[h] > 0.3 then S.reachT[h] = now buzz(h, 0.03, 120, 0.3) end -- within reach
+		if nr and not S.nearPrev[h] and now - S.reachT[h] > 0.3 then S.reachT[h] = now buzz(h, 0.06, 150, 0.55) end -- within reach (step 163: stronger)
 		S.nearPrev[h] = nr
 		hh.down, hh.edge = S.btn[h] and S.own[h], S.edge[h]
 		S.edge[h] = false
@@ -399,7 +522,7 @@ function M.tick(dt, on)
 	if out.grabbed then
 		S.held = cand
 		buzz(out.hand, 0.05, 160, 0.5)
-		log(string.format("grab %s hand %d", cand.name, out.hand))
+		log(string.format("grab %s hand %d alpha %.2f deg %.0f -> %.0f", cand.name, out.hand, cand.alpha, S.T.deg0 or -1, out.target))
 	end
 	if S.held ~= nil then
 		local e = S.held
@@ -419,6 +542,85 @@ function M.tick(dt, on)
 end
 
 -- commit: the game's own interaction, from the input callback (like the X-press lever path, never from tick)
+-- step 162 (user 2026-12-07: show that we are grabbing): a small gold ball where the hold has the lever (the hand plus
+-- the reach offset), a smaller tan one where a grab press would take it. Engine sphere, lit basic shape material.
+M.MARK_MESH = "StaticMesh /Engine/BasicShapes/Sphere.Sphere" -- 100 uu across
+M.MARK_MAT = "Material /Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"
+M.MARK_HELD_CM, M.MARK_NEAR_CM = 4.0, 2.5
+local C_GOLD = { R = 1.0, G = 0.72, B = 0.1, A = 1.0 }
+local C_TAN = { R = 0.75, G = 0.6, B = 0.35, A = 1.0 }
+local NONE = nil
+local function markBuild()
+	local K = S.mk
+	if K.pv ~= nil and D.uevrUtils.getValid(K.pv) ~= nil and K.comp ~= nil and D.uevrUtils.getValid(K.comp) ~= nil then return true end
+	if os.clock() < K.failT then return false end
+	K.failT = os.clock() + 5.0
+	K.pv, K.comp, K.mid, K.col, K.cm, K.shown = nil, nil, nil, nil, nil, nil
+	local pv = nil
+	pcall(function() pv = D.uevrUtils.create_component_of_class("Class /Script/Engine.SceneComponent", true, nil, false, nil, "qd_lever") end)
+	if pv == nil then log("marker pivot failed") return false end
+	local own = nil
+	pcall(function() own = pv:GetOwner() end)
+	local c = D.uevrUtils.createStaticMeshComponent(M.MARK_MESH, { parent = own, manualAttachment = true, collisionEnabled = false })
+	if c == nil then log("marker mesh failed") return false end
+	pcall(function() c:SetCastShadow(false) end)
+	if NONE == nil then NONE = D.uevrUtils.fname_from_string("") end
+	c:K2_AttachToComponent(pv, NONE, 0, 0, 0, false)
+	pcall(function()
+		local mat = uevr.api:find_uobject(M.MARK_MAT)
+		K.mid = mat ~= nil and c:CreateAndSetMaterialInstanceDynamicFromMaterial(0, mat) or nil
+	end)
+	K.pv, K.comp = pv, c
+	log("marker built" .. (K.mid == nil and " (no material)" or ""))
+	return true
+end
+local function markShow(on, x, y, z, cm, col)
+	local K = S.mk
+	if not on then
+		if K.shown ~= false and K.comp ~= nil then pcall(function() K.comp:SetVisibility(false, false) end) K.shown = false end
+		return
+	end
+	if not markBuild() then return end
+	K.loc.X, K.loc.Y, K.loc.Z = x, y, z
+	K.pv:K2_SetWorldLocation(K.loc, false, D.hr, true)
+	if K.cm ~= cm then
+		K.cm = cm
+		K.scl.X, K.scl.Y, K.scl.Z = cm / 100.0, cm / 100.0, cm / 100.0
+		K.comp:SetWorldScale3D(K.scl)
+	end
+	if K.col ~= col and K.mid ~= nil then K.col = col pcall(function() K.mid:SetVectorParameterValue("Color", col) end) end
+	if K.shown ~= true then K.comp:SetVisibility(true, false) K.shown = true end
+end
+local function markTick()
+	local inp, T = S.inp, S.T
+	if S.held ~= nil and T.active > 0 then
+		local h = inp.hands[T.active]
+		local x, y, z = M.tip(S.held, T.alpha) -- step 163: on the handle tip
+		if x ~= nil then return markShow(true, x, y, z, M.MARK_HELD_CM, C_GOLD) end
+		if h.x ~= nil then return markShow(true, h.x + (T.ox or 0.0), h.y + (T.oy or 0.0), h.z + (T.oz or 0.0), M.MARK_HELD_CM, C_GOLD) end
+	end
+	local c = S.cand
+	if c ~= nil and S.held == nil and S.settle == nil then
+		for h = 1, 2 do
+			local hh = inp.hands[h]
+			if S.near[h] and hh.x ~= nil then
+				local x, y, z = M.tip(c, c.alpha)
+				if x == nil then x, y, z = M.boxNearest(c, hh.x, hh.y, hh.z) end
+				return markShow(true, x, y, z, M.MARK_NEAR_CM, C_TAN)
+			end
+		end
+	end
+	markShow(false)
+end
+function M.tick(dt, on)
+	tickBody(dt, on)
+	if D == nil then return end
+	local ok, err = pcall(markTick)
+	if not ok and not S.mkErr then S.mkErr = true log("marker: " .. tostring(err)) end
+end
+-- hand (1 left, 2 right) holding a lever now, or 0 (main script: that hand shows a fist)
+function M.heldHand() return (S.held ~= nil and S.T.active) or 0 end
+
 local function commit(e)
 	local pawn = uevr.api:get_local_pawn(0)
 	if pawn == nil then if not e.press then restAlpha(e) end return end

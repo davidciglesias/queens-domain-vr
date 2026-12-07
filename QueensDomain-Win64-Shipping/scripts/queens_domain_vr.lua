@@ -49,6 +49,29 @@ pcall(function()
 end)
 local api = uevr.api
 local vr = uevr.params.vr
+-- step 171 (user: menus rubberband / show the old item again; not frame rate): the mode functions re-sent every UEVR
+-- setting (2D screen, UI distance/follow, aim...) on every frame; now a setting is written only when its value changes.
+-- Note: VR_2DScreenMode written as a Lua boolean is ignored by UEVR (only the string "true" works, s171), so the
+-- menu/cutscene 2D switches never took effect before step 172 (now strings; menus 2D behind option menus_2d). Global (main chunk is at the 200-local limit). QD_modSet.n counts real writes; the first 40 are logged as [UEVRSET].
+QD_modSet = {v = {}, n = 0}
+function QD_setMod(k, v)
+	local c = QD_modSet
+	if c.v[k] == v then
+		-- step 172: libs/ui.lua also writes 2D mode (on its own events): once a second read it back, rewrite if it drifted
+		if k ~= "VR_2DScreenMode" then return end
+		local t = os.clock()
+		if t < (c.chkT or 0.0) then return end
+		c.chkT = t + 1.0
+		local okG, cur = pcall(vr.get_mod_value, vr, k)
+		if not okG or type(cur) ~= "string" or (string.sub(cur, 1, 4) == "true") == (v == "true") then return end
+		uevr.params.functions.log_info("[UEVRSET] 2D mode was changed elsewhere (" .. cur .. "), writing " .. tostring(v))
+	end
+	local ok, err = pcall(vr.set_mod_value, k, v)
+	if not ok then uevr.params.functions.log_info("[UEVRSET] " .. tostring(k) .. " failed: " .. tostring(err)) return end
+	c.v[k] = v
+	c.n = c.n + 1
+	if c.n <= 40 then uevr.params.functions.log_info("[UEVRSET] " .. tostring(k) .. " = " .. tostring(v)) end
+end
 local params = uevr.params
 local callbacks = params.sdk.callbacks
 
@@ -272,6 +295,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "vr_cam_fx_off", label = "Turn off flat-screen camera effects: motion blur, depth of field, lens flares, colour fringe (smear or differ between the eyes in VR; frees GPU time)", initialValue = true }, -- step 155
 			{ widgetType = "slider_float", id = "world_mip_bias", label = "World detail: texture mip bias (game -0.5; lower = finer far textures but more shimmer in VR; higher = blockier, calmer)", initialValue = 1.0, range = {-4.0, 2.0} },
 			{ widgetType = "checkbox", id = "world_dither", label = "World detail: keep the game's dither pattern", initialValue = true },
+			{ widgetType = "checkbox", id = "menus_2d", label = "Show menus (inventory, shop, save) as a flat screen in front of you", initialValue = true }, -- step 172 (user: try it against the menu flicker)
 			{ widgetType = "checkbox", id = "menu_world_sharp", label = "Keep the world visible behind menus (game drops it to 1% resolution; this keeps half; turning off needs a game restart)", initialValue = true },
 			{ widgetType = "checkbox", id = "menu_black", label = "Black out the world behind menus", initialValue = false },
 			{ widgetType = "checkbox", id = "weapon_charge_on_gun", label = "Shooting weapons: their charge strip (e.g. the heavy rifle's alt-fire shells) sits on the gun instead of the left hand", initialValue = true },
@@ -310,7 +334,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "belt", label = "Consumable belt: owned items hang at your waist (look down); grip one, bring it to your mouth to use it", initialValue = true },
 			{ widgetType = "checkbox", id = "item_hud", label = "Selected-item HUD on the left hand (off: the belt card of the selected item gets a blue frame)", initialValue = false },
 			{ widgetType = "checkbox", id = "belt_arrows", label = "Belt: heal card set apart (right of the items, a bit higher)", initialValue = true },
-			{ widgetType = "slider_int", id = "belt_slots", label = "Belt cards: N quick-slot items around the game's current item (its next/previous item buttons scroll the belt)", initialValue = 3, range = {1, 5} },
+			{ widgetType = "slider_int", id = "belt_slots", label = "Belt cards: N quick-slot items around the game's current item (its next/previous item buttons scroll the belt)", initialValue = 5, range = {1, 5} },
 			{ widgetType = "combo", id = "grab_button", label = "Grab belt cards / shoulder weapon with (trigger = the same hand's trigger; grip = old behaviour)", selections = {"Trigger", "Grip"}, initialValue = 1, width = 150 },
 			{ widgetType = "checkbox", id = "belt_heal_card", label = "Belt heal cards: weakest healing item on the left, strongest on the right (when you own a stronger one); other healing tiers leave the belt", initialValue = true },
 			{ widgetType = "checkbox", id = "belt_panic_heal", label = "Panic heal: the use-item button always uses the heal card's item; next / previous item only scroll the belt (needs the heal card)", initialValue = true },
@@ -365,6 +389,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "pickup_right_hand2", label = "X pickups aim with the right hand and fly into it (new layout: always; classic: while X is held)", initialValue = false },
 			{ widgetType = "checkbox", id = "secret_wall_buzz", label = "Left hand vibrates near a secret wall you can open from where you stand", initialValue = true }, -- step 143; r0.2.1 default on
 			{ widgetType = "checkbox", id = "lever_pull", label = "Pull levers by hand: grab the handle with the grab button and pull it over", initialValue = true }, -- step 157 (libs/qd_lever.lua)
+			{ widgetType = "checkbox", id = "lever_no_push", label = "Levers do not push you back: walk right up to them (their solid parts stop blocking the body)", initialValue = true }, -- step 161
 			{ widgetType = "checkbox", id = "lever_right_hand2", label = "X on levers, switches, chests and characters: aim with the right hand", initialValue = false }, -- step 124; s131: renamed, default off (headset 2026-11-22: right-hand X fired effects twice; left hand only)
 			{ widgetType = "slider_float", id = "item_view_cm", label = "Distance from the eyes (cm)", initialValue = 50.0, range = {10.0, 120.0} }, -- step 137
 			{ widgetType = "checkbox", id = "pickup_hide_showcase", label = "Hide the game's flat \"item comes to you\" display after a pickup (the item is already in your hand)", initialValue = true },
@@ -595,7 +620,7 @@ pcall(function()
 			"#Charge strip on the right controller (old)|Melee charge strip:", "weapon_charge_melee_x", "weapon_charge_melee_y", "weapon_charge_melee_z" } },
 		{ "Hands, arms and compass", { "ik_arms", "ik_fast_math", "hand_pose_driver", "weapon_grip_pose", "weapon_grip_from_game", "weapon_grip_fit", "weapon_hand_hidden", "left_hand_hidden",
 			"compass_level", "compass_left_heading", "compass_swivel", "compass_level_yaw", "compass_flip", "dash_fx_hand", "#Weapon jump effect|Weapon jump effect:", "dash_fx_fwd", "dash_fx_right", "dash_fx_up" } },
-		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "vr_cam_fx_off", "world_detail", "world_mip_bias", "world_dither", "menu_world_sharp", "menu_black",
+		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "vr_cam_fx_off", "world_detail", "world_mip_bias", "world_dither", "menus_2d", "menu_world_sharp", "menu_black",
 			"weapon_fov_fix", "weapon_fpfov", "weapon_depth_fix", "ui_y_offset" } },
 	}
 	local DROP = { verical_status_bar = true, plain_weapon_mat = true, heal_on_shoulders = true }
@@ -610,7 +635,7 @@ pcall(function()
 		{ "=== Healing items ===", { "heal_spot", "#Elbow heals (left and right)", "heal_er_fwd", "heal_er_out", "heal_er_up" } },
 		{ "=== Items shown in front of you ===", { "item_view_cm" } },
 		{ "=== Weapon grip ===", { "grip_adjust", "grip_adjust_reset" } }, -- r0.2.0: were under Developer (no group)
-		{ "=== Levers ===", { "lever_pull" } }, -- step 157
+		{ "=== Levers ===", { "lever_pull", "lever_no_push" } }, -- step 157/161
 		{ "=== Secret walls ===", { "secret_wall_buzz" } }, -- r0.2.0 (user: was hidden under Advanced)
 		{ "=== Arm HUDs ===", { "#Left arm HUD (health etc., lower arm by the glove)", "arm_hud_lf_x", "arm_hud_lf_y", "arm_hud_lf_z", "arm_hud_lf_pitch", "arm_hud_lf_yaw", "arm_hud_lf_roll",
 			"#Right charge strip (lower arm by the glove)", "arm_hud_rf_x", "arm_hud_rf_y", "arm_hud_rf_z", "arm_hud_rf_pitch", "arm_hud_rf_yaw", "arm_hud_rf_roll" } },
@@ -1301,20 +1326,20 @@ end
 function applyMainMenuSettings() 
 	normalPlay = false
 
-	vr.set_mod_value("VR_2DScreenMode", false)
-	--vr.set_mod_value("UI_Distance", 2.0)
+	QD_setMod("VR_2DScreenMode", "false") -- step 172: strings (a Lua boolean is ignored)
+	--QD_setMod("UI_Distance", 2.0)
 
-	vr.set_mod_value("VR_AimMethod", "0")
-	vr.set_mod_value("VR_RoomscaleMovement", "0")
-	vr.set_mod_value("VR_DecoupledPitch", "0")
+	QD_setMod("VR_AimMethod", "0")
+	QD_setMod("VR_RoomscaleMovement", "0")
+	QD_setMod("VR_DecoupledPitch", "0")
 				
-	--vr.set_mod_value("VR_CameraForwardOffset", "0.000000")
-	--vr.set_mod_value("VR_CameraRightOffset", "0.000000")
-	--vr.set_mod_value("VR_CameraUpOffset", "0.000000")				
-	--vr.set_mod_value("VR_LerpCameraYaw", "false")
+	--QD_setMod("VR_CameraForwardOffset", "0.000000")
+	--QD_setMod("VR_CameraRightOffset", "0.000000")
+	--QD_setMod("VR_CameraUpOffset", "0.000000")				
+	--QD_setMod("VR_LerpCameraYaw", "false")
 
 	
-    vr.set_mod_value("VR_DecoupledPitchUIAdjust", "false")
+    QD_setMod("VR_DecoupledPitchUIAdjust", "false")
 
 	UEVR_UObjectHook.set_disabled(true)
 	showLaser = false
@@ -1326,20 +1351,20 @@ end
 function applyMenuSettings() 
 	--ik.destroyAll()
 	normalPlay = false
-	vr.set_mod_value("VR_2DScreenMode", true)
-	vr.set_mod_value("UI_Distance", 2.8)
-	vr.set_mod_value("UI_FollowView", "true")
+	QD_setMod("VR_2DScreenMode", configui.getValue("menus_2d") ~= false and "true" or "false") -- step 172: flat-screen menus (option)
+	QD_setMod("UI_Distance", 2.8)
+	QD_setMod("UI_FollowView", "true")
 
-	vr.set_mod_value("VR_AimMethod", "0")
-	vr.set_mod_value("VR_RoomscaleMovement", "0")
-	vr.set_mod_value("VR_DecoupledPitch", "0")
+	QD_setMod("VR_AimMethod", "0")
+	QD_setMod("VR_RoomscaleMovement", "0")
+	QD_setMod("VR_DecoupledPitch", "0")
 				
-	vr.set_mod_value("VR_CameraForwardOffset", "0.000000")
-	vr.set_mod_value("VR_CameraRightOffset", "0.000000")
-	vr.set_mod_value("VR_CameraUpOffset", "0.000000")				
-	vr.set_mod_value("VR_LerpCameraYaw", "false")
+	QD_setMod("VR_CameraForwardOffset", "0.000000")
+	QD_setMod("VR_CameraRightOffset", "0.000000")
+	QD_setMod("VR_CameraUpOffset", "0.000000")				
+	QD_setMod("VR_LerpCameraYaw", "false")
 	
-    vr.set_mod_value("VR_DecoupledPitchUIAdjust", "true")
+    QD_setMod("VR_DecoupledPitchUIAdjust", "true")
 	
 	
 	local pawn = api:get_local_pawn(0)
@@ -1358,20 +1383,20 @@ end
 function applyCinematicSettings() 
 	--ik.destroyAll()
 	normalPlay = false
-	vr.set_mod_value("VR_2DScreenMode", true)
-	vr.set_mod_value("UI_Distance", 2.8)
-	vr.set_mod_value("UI_FollowView", "true")
+	QD_setMod("VR_2DScreenMode", "false") -- step 172: cutscenes stay 3D as they always were (the boolean true never took effect)
+	QD_setMod("UI_Distance", 2.8)
+	QD_setMod("UI_FollowView", "true")
 
-	vr.set_mod_value("VR_AimMethod", "0")
-	vr.set_mod_value("VR_RoomscaleMovement", "0")
-	vr.set_mod_value("VR_DecoupledPitch", "0")
+	QD_setMod("VR_AimMethod", "0")
+	QD_setMod("VR_RoomscaleMovement", "0")
+	QD_setMod("VR_DecoupledPitch", "0")
 				
-	vr.set_mod_value("VR_CameraForwardOffset", "0.000000")
-	vr.set_mod_value("VR_CameraRightOffset", "0.000000")
-	vr.set_mod_value("VR_CameraUpOffset", "0.000000")				
-	vr.set_mod_value("VR_LerpCameraYaw", "false")
+	QD_setMod("VR_CameraForwardOffset", "0.000000")
+	QD_setMod("VR_CameraRightOffset", "0.000000")
+	QD_setMod("VR_CameraUpOffset", "0.000000")				
+	QD_setMod("VR_LerpCameraYaw", "false")
 	
-    vr.set_mod_value("VR_DecoupledPitchUIAdjust", "true")
+    QD_setMod("VR_DecoupledPitchUIAdjust", "true")
 	
 	--[[
 	local pawn = api:get_local_pawn(0)
@@ -2553,7 +2578,7 @@ function startNativeDodge(offsetDeg, src)
 	pcall(function() dodgeWeapon = activeWeapon:get_full_name():match("([%w_]+)$") or "?" end)
 	local facing = dodgeWantYaw -- test 14: native alt attack = weapon move (sword stabs forward, spear stabs then backs off); pawn faces the wanted direction
 	nativeDodgeAimLeft = 0.8
-	vr.set_mod_value("VR_AimMethod", "1")
+	QD_setMod("VR_AimMethod", "1")
 	local before = pawn:K2_GetActorRotation().Yaw
 	if dodgeSaved == nil then
 		local u, o = true, false
@@ -2963,7 +2988,7 @@ function T20.laDrive(p, y) -- true = aim driven this tick; false = not now (UEVR
 	q:set(nx, ny, nz, nw)
 	local okS, errS = pcall(vr.set_rotation_offset, q)
 	if not okS then cr.Pitch, cr.Yaw = oldP, oldY error("set_rotation_offset: " .. tostring(errS)) end
-	vr.set_mod_value("VR_AimMethod", "0")
+	QD_setMod("VR_AimMethod", "0")
 	if (not la.was or la.dbg) and now >= la.logT then -- QD.T20.la.dbg = true (bridge): a line every 0.5 s
 		la.logT = now + (la.dbg and 0.5 or 5.0)
 		local dP, dY = 0.0, 0.0 -- what the game did to the last written aim (stick turn, limits)
@@ -4324,7 +4349,7 @@ function T20.rgXInput(g, now)
 	if rb and not prev then
 		T20.rgAimT = now + T20.RG_AIM_S
 		T20.rgUntil = now + T20.RR_LB_DELAY
-		pcall(function() vr.set_mod_value("VR_AimMethod", "2") end)
+		pcall(function() QD_setMod("VR_AimMethod", "2") end)
 		uevr.params.functions.log_info("[GRIPAIM] right grip -> right-hand aim")
 	end
 	if rb then
@@ -4385,7 +4410,7 @@ function T20.rrXInput(state)
 	if lb and not T20.rrLbPrev then
 		T20.rrThrowT = now + T20.RR_THROW_S
 		T20.rrLbUntil = now + T20.RR_LB_DELAY
-		if T20.la.on ~= true then pcall(function() vr.set_mod_value("VR_AimMethod", "3") end) end -- step 138: the left aim already on keeps its view offset
+		if T20.la.on ~= true then pcall(function() QD_setMod("VR_AimMethod", "3") end) end -- step 138: the left aim already on keeps its view offset
 	end
 	T20.rrLbPrev = lb
 	if lb and now < (T20.rrLbUntil or 0) then g.wButtons = g.wButtons & ~mask end
@@ -4394,13 +4419,13 @@ end
 function applyNormalModeSettings(delta)
 	if not T20.cleaned then if T20.reloaded then T20.cleanupStale() else T20.cleaned = true end end
 		
-	vr.set_mod_value("VR_2DScreenMode", false)
-	--vr.set_mod_value("UI_Distance", 2.0)
-	--vr.set_mod_value("UI_Distance", 2.8)
-	vr.set_mod_value("UI_FollowView", "true")
+	QD_setMod("VR_2DScreenMode", "false") -- step 172: string (a Lua boolean is ignored)
+	--QD_setMod("UI_Distance", 2.0)
+	--QD_setMod("UI_Distance", 2.8)
+	QD_setMod("UI_FollowView", "true")
 	pcall(function()
 		local uiY = configui.getValue("ui_y_offset")
-		if uiY ~= nil then vr.set_mod_value("UI_Y_Offset", string.format("%.3f", uiY)) end
+		if uiY ~= nil then QD_setMod("UI_Y_Offset", string.format("%.3f", uiY)) end
 	end)
 	if nativeDodgeAimLeft > 0 then
 		nativeDodgeAimLeft = nativeDodgeAimLeft - (delta or 0)
@@ -4413,37 +4438,37 @@ function applyNormalModeSettings(delta)
 	if os.clock() < (T20.rgAimT or 0) then rrAim = true end -- step 57: right grip move window
 	T20.la.was, T20.la.on = T20.la.on, false -- step 79c: set again by T20.laTick while it drives the left aim
 	if nativeDodgeAimLeft > 0 then
-		vr.set_mod_value("VR_AimMethod", "1") -- test 9: HMD aim while the native dodge plays
+		QD_setMod("VR_AimMethod", "1") -- test 9: HMD aim while the native dodge plays
 	elseif rrAim then
-		vr.set_mod_value("VR_AimMethod", "2")
+		QD_setMod("VR_AimMethod", "2")
 		T20.rf.ticks = T20.rf.ticks + 1
 		if showLaser and currentCompass ~= nil and not aimDotEnabled() then currentCompassWidgetComponent:SetVisibility(false, true) end
 	elseif showLaser then
 		-- step 79c: aim along the fingers = method 0 + the script's own control rotation (T20.laTick); else UEVR's left aim
 		local okL, drove = pcall(T20.laTick)
-		if not (okL and drove == true) then vr.set_mod_value("VR_AimMethod", "3") end
+		if not (okL and drove == true) then QD_setMod("VR_AimMethod", "3") end
 		if currentCompass ~= nil and not aimDotEnabled() then -- test 7: compass hidden only when the visible laser is on
 			currentCompassWidgetComponent:SetVisibility(false, true)
 		end
 	else
 		-- step 20: frame_layout aims with the left hand before any throwable is owned too (same as with the knives)
-		vr.set_mod_value("VR_AimMethod", configui.getValue("frame_layout") ~= false and "3" or "2")
+		QD_setMod("VR_AimMethod", configui.getValue("frame_layout") ~= false and "3" or "2")
 		if currentCompass ~= nil then
 			currentCompassWidgetComponent:SetVisibility(true, true)
 		end
 	end
 	if T20.la.was and not T20.la.on then pcall(T20.laRelease) end -- step 80
-	vr.set_mod_value("VR_RoomscaleMovement", configui.getValue("roomscale") == false and "0" or "1") -- test 8: A/B toggle
-	vr.set_mod_value("VR_MovementOrientation", "1") -- 1 = HMD (0 = follows aim method / hand)
-	vr.set_mod_value("VR_DecoupledPitch", "1")
-	--vr.set_mod_value("VR_CameraForwardOffset", "0.0000000")
+	QD_setMod("VR_RoomscaleMovement", configui.getValue("roomscale") == false and "0" or "1") -- test 8: A/B toggle
+	QD_setMod("VR_MovementOrientation", "1") -- 1 = HMD (0 = follows aim method / hand)
+	QD_setMod("VR_DecoupledPitch", "1")
+	--QD_setMod("VR_CameraForwardOffset", "0.0000000")
 	
-	--vr.set_mod_value("VR_CameraRightOffset", "0.000000")
-	--vr.set_mod_value("VR_CameraUpOffset", "0.000000")				
-	--vr.set_mod_value("VR_LerpCameraYaw", "false")
+	--QD_setMod("VR_CameraRightOffset", "0.000000")
+	--QD_setMod("VR_CameraUpOffset", "0.000000")				
+	--QD_setMod("VR_LerpCameraYaw", "false")
 
 	
-    --vr.set_mod_value("VR_DecoupledPitchUIAdjust", "false")
+    --QD_setMod("VR_DecoupledPitchUIAdjust", "false")
 	UEVR_UObjectHook.set_disabled(false)
 	
 	normalPlay = isRegularPlay() 
@@ -4692,7 +4717,8 @@ function on_xinput_get_state(retval, user_index, state)
 			else b0p, t0p, rt0p = b0, t0, rt0 end
 			iL.weapon, iL.weaponFist, iL.trig = false, false, t0p > 100
 			iL.grip = (b0p & XINPUT_GAMEPAD_LEFT_SHOULDER) ~= 0
-			iL.holding = lHeld == true or (bs ~= nil and bs.grab ~= nil and bs.grab.hand == 1)
+			local lvH = (T20.lever ~= nil and T20.lever.heldHand ~= nil) and T20.lever.heldHand() or 0 -- step 162: fist on a lever
+			iL.holding = lHeld == true or (bs ~= nil and bs.grab ~= nil and bs.grab.hand == 1) or lvH == 1
 			iL.point = showLaser == true and configui.getValue("knife_point_pose") ~= false and configui.getValue("knife_fingers") ~= true
 			iR.weapon, iR.weaponFist, iR.trig = isHoldingWeapon, configui.getValue("weapon_grip_pose") ~= false, rt0p > 100
 			if isHoldingWeapon ~= T20.hpWLast then -- s131 discovery (headset 2026-11-22: new game, no weapon, right hand "goes crazy")
@@ -4710,7 +4736,7 @@ function on_xinput_get_state(retval, user_index, state)
 				end)
 			end
 			iR.grip = (b0p & XINPUT_GAMEPAD_RIGHT_SHOULDER) ~= 0
-			iR.holding = bs ~= nil and bs.grab ~= nil and bs.grab.hand == 2
+			iR.holding = (bs ~= nil and bs.grab ~= nil and bs.grab.hand == 2) or lvH == 2
 			iR.point = false
 			local okP, errP = pcall(T20.handpose.update, iL, iR, os.clock())
 			if not okP and not T20.hpErr then T20.hpErr = true uevr.params.functions.log_info("[HANDPOSE] error: " .. tostring(errP)) end

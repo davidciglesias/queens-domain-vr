@@ -211,8 +211,16 @@ do -- step 67: arrows layout (heal right, 3 items centred, peek cards each side)
 	check("arrows heal left (s91)", R[1] == "heal" and near(A[1], -b.HEAL_DEG) and A[1] < -(b.ARROW_DEG + b.STEP_DEG * 0.9))
 	local A5, R5 = {}, {}
 	local n5 = b.layout(true, 5, false, true, A5, R5) -- step 71: 5 items + heal set apart, no peeks
-	check("s71 five items + heal", n5 == 6 and R5[1] == "heal" and R5[6] == "item" and near(A5[2], -2 * b.STEP_DEG) and near(A5[6], 2 * b.STEP_DEG))
+	check("s71 five items + heal", n5 == 6 and R5[1] == "heal" and R5[6] == "item" and near(A5[2], -2 * b.ARROW_STEP5_DEG) and near(A5[6], 2 * b.ARROW_STEP5_DEG))
 	check("s71 heal past first item", A5[1] <= A5[2] - b.STEP_DEG * 0.99)
+	do -- step 170: 5 items + peeks: arrows just past the items, heals past the arrows
+		local A6, R6 = {}, {}
+		local n6 = b.layout(true, 5, true, true, A6, R6, true)
+		check("s170 five + peeks + two heals", n6 == 9 and R6[7] == "prev" and R6[8] == "next")
+		check("s170 arrows outside items", -A6[7] >= -A6[2] + b.ARROW_GAP_DEG - 1e-9 and A6[8] >= A6[6] + b.ARROW_GAP_DEG - 1e-9)
+		check("s170 heals clear of arrows", -A6[7] - (-A6[1]) <= -b.STEP_DEG + 1e-9 and A6[9] - A6[8] >= b.STEP_DEG - 1e-9)
+		check("s170 item spacing", near(A6[3] - A6[2], b.ARROW_STEP5_DEG) and b.ARROW_STEP5_DEG < b.STEP_DEG)
+	end
 	check("s71 heal raise set", b.HEAL_RAISE_CM > 0)
 	check("arrows items centred", R[2] == "item" and near(A[2], -b.STEP_DEG) and near(A[3], 0) and near(A[4], b.STEP_DEG))
 	check("arrows peeks", R[5] == "prev" and near(A[5], -b.ARROW_DEG) and R[6] == "next" and near(A[6], b.ARROW_DEG))

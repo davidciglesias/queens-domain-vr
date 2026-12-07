@@ -379,6 +379,8 @@ end
 M.ARROW_ITEMS = 3
 M.ARROW_DEG = 60.0  -- peek cards
 M.HEAL_DEG = 98.0   -- heal card (right side, one gap further out than a normal step)
+M.ARROW_STEP5_DEG = 24.0 -- step 170 (user: '5 items + arrows fit'): item spacing in arrows mode with 4-5 items (3 keep STEP_DEG)
+M.ARROW_GAP_DEG = 22.0   -- step 170: peek arrows sit this far past the outermost item (at least ARROW_DEG)
 M.PEEK_SCALE = 0.72
 M.HEAL_RAISE_CM = 12.0 -- step 71: heal card (arrows mode) sits this much higher than the item row
 -- fills angs[1..n] / roles[1..n] ("heal", "item", "prev", "next", "heal2"); returns n. arrows false = old layout (heal
@@ -395,12 +397,14 @@ function M.layout(hasHeal, nItems, hasPeek, arrows, angs, roles, hasHeal2)
 		end
 		return n
 	end
-	local hd = math.max(M.HEAL_DEG, ((nItems - 1) / 2 + 1) * M.STEP_DEG)
+	local st = nItems > 3 and M.ARROW_STEP5_DEG or M.STEP_DEG -- step 170: 4-5 items closer together
+	local ad = math.max(M.ARROW_DEG, (nItems - 1) / 2 * st + M.ARROW_GAP_DEG)
+	local hd = math.max(M.HEAL_DEG, ((nItems - 1) / 2 + 1) * st, hasPeek and (ad + M.STEP_DEG) or 0)
 	if hasHeal then n = n + 1 angs[n] = -hd roles[n] = "heal" end
-	for i = 1, nItems do n = n + 1 angs[n] = (i - (nItems + 1) / 2) * M.STEP_DEG roles[n] = "item" end
+	for i = 1, nItems do n = n + 1 angs[n] = (i - (nItems + 1) / 2) * st roles[n] = "item" end
 	if hasPeek then
-		n = n + 1 angs[n] = -M.ARROW_DEG roles[n] = "prev"
-		n = n + 1 angs[n] = M.ARROW_DEG roles[n] = "next"
+		n = n + 1 angs[n] = -ad roles[n] = "prev"
+		n = n + 1 angs[n] = ad roles[n] = "next"
 	end
 	if hasHeal2 then n = n + 1 angs[n] = hd roles[n] = "heal2" end
 	return n
