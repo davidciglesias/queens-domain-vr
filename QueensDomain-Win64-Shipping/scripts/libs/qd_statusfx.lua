@@ -21,7 +21,7 @@ M.COLORS = {
 	{ "poison", 0.55, 0.15, 0.75 }, { "disease", 0.45, 0.55, 0.10 }, { "weaken", 0.45, 0.45, 0.60 },
 	{ "heavy", 0.35, 0.30, 0.25 }, { "binding", 0.70, 0.55, 0.20 }, { "berserk", 0.85, 0.10, 0.05 },
 	{ "ironskin", 0.65, 0.65, 0.75 }, { "radiant", 1.00, 0.85, 0.40 }, { "magicrot", 0.30, 0.65, 0.45 },
-	{ "regen", 0.25, 0.85, 0.35 },
+	{ "regen", 0.25, 0.85, 0.35 }, { "sticky", 0.80, 0.80, 0.65 },
 }
 M.DEFAULT_COLOR = { 1.0, 1.0, 1.0 } -- unknown effect: no tint, vignette only
 -- step 124 (headset 2026-11-21: tint looked odd and differed per eye, effects hard to tell apart; user asked for several
@@ -361,6 +361,11 @@ local E = { comps = {}, names = {}, pos = {}, nc = 0, compT = 0.0, pawnAddr = ni
 -- Found with ApplyRegenEffect (two weapons share this class). k = class object (nil = not loaded yet, looked up 1 per 5 s).
 M.TIMED = {
 	{ cls = "BlueprintGeneratedClass /Game/Items/Weapons/WoodClubEvolved/WoodClubEvolved_HealEffect.WoodClubEvolved_HealEffect_C", name = "regen" },
+	-- spider web / Grave Eye "Sticky": not a status component, the player keeps a countdown in pawn.StickyTimeRemaining
+	-- (found in the SDK + probe log). prop = read that float from the pawn itself; no weapon icon, just the coloured badge.
+	-- on while pawn.StickyEffectApplied is true; time left from the game's own timer (pawn.StickyTimer), falling back to
+	-- StickyTimeRemaining (that one alone ran out long before the effect did).
+	{ prop = "StickyTimeRemaining", flag = "StickyEffectApplied", timer = "StickyTimer", name = "sticky" },
 }
 local TM = { k = {}, tex = {}, on = {}, findT = 0.0, tot = {}, start = {}, last = {} }
 -- step 139b (user: "a clockwise layer on the icon from 0 deg growing until it covers it"): elapsed part of an effect
@@ -428,13 +433,34 @@ local function timedScan(pawn, na)
 	if os.clock() >= TM.findT then
 		TM.findT = os.clock() + M.COMP_SCAN_S
 		for i = 1, #M.TIMED do
-			if TM.k[i] == nil then TM.k[i] = uevr.api:find_uobject(M.TIMED[i].cls) end
+			if TM.k[i] == nil and M.TIMED[i].cls ~= nil then TM.k[i] = uevr.api:find_uobject(M.TIMED[i].cls) end
 		end
 	end
 	for i = 1, #M.TIMED do
 		local on = false
 		local c = nil
-		if TM.k[i] ~= nil then
+		local prop = M.TIMED[i].prop
+		local pRem, pTot = nil, nil
+		if prop ~= nil then
+			c = pawn -- the countdown is a property of the pawn itself
+			local ent = M.TIMED[i]
+			local fl, pr = nil, nil
+			if ent.flag ~= nil then pcall(function() fl = pawn[ent.flag] end) end
+			pcall(function() pr = pawn[prop] end)
+			if ent.timer ~= nil then -- the game's own timer: remaining + elapsed = total
+				if TM.ksl == nil then TM.ksl = D.uevrUtils.find_default_instance("Class /Script/Engine.KismetSystemLibrary") end
+				if TM.ksl ~= nil then
+					pcall(function()
+						local h = pawn[ent.timer]
+						local r = TM.ksl:K2_GetTimerRemainingTimeHandle(pawn, h)
+						local el = TM.ksl:K2_GetTimerElapsedTimeHandle(pawn, h)
+						if type(r) == "number" and type(el) == "number" and r > 0.0 and el >= 0.0 then pRem, pTot = r, r + el end
+					end)
+				end
+			end
+			if pRem == nil and type(pr) == "number" and pr > 0.0 then pRem = pr end
+			on = fl == true or pRem ~= nil
+		elseif TM.k[i] ~= nil then
 			c = pawn:GetComponentByClass(TM.k[i])
 			if c ~= nil then
 				local okR, rem = pcall(function() return c.remainingDuration end)
@@ -444,7 +470,7 @@ local function timedScan(pawn, na)
 		if on and not TM.on[i] then
 			TM.tex[i] = nil
 			TM.tot[i] = 0.0
-			pcall(function() TM.tex[i] = pawn.CurrentInHandWeapon.ItemData.ItemIcon end)
+			if prop == nil then pcall(function() TM.tex[i] = pawn.CurrentInHandWeapon.ItemData.ItemIcon end) end
 			log("timed effect on: " .. M.TIMED[i].name .. " icon=" .. tostring(TM.tex[i] ~= nil))
 		end
 		TM.on[i] = on
@@ -452,9 +478,10 @@ local function timedScan(pawn, na)
 		E.comps[k], E.names[k], E.pos[k], E.icon[k] = c, M.TIMED[i].name, true, TM.tex[i]
 		E.tot[k], E.rem[k], E.remT[k] = nil, nil, os.clock()
 		if on then -- step 139c: the game counts down in whole seconds -> steady local clock, nudged toward the game value
-			local rem = c.remainingDuration
+			local rem = prop ~= nil and (pRem or TM.last[i] or 1.0) or c.remainingDuration
 			local now = os.clock()
 			if rem > TM.tot[i] then TM.tot[i] = rem end
+			if pTot ~= nil then TM.tot[i] = pTot end
 			local tot = TM.tot[i]
 			if TM.start[i] == nil or rem > (TM.last[i] or 0.0) then TM.start[i] = now - (tot - rem) -- new or re-applied
 			else TM.start[i] = TM.start[i] + M.wipeSync(tot - (now - TM.start[i]), rem) end

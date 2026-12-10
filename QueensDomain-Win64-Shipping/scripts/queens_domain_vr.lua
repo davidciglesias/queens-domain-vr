@@ -298,6 +298,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "menus_2d", label = "Show menus (inventory, shop, save) as a flat screen in front of you", initialValue = true }, -- step 172 (user: try it against the menu flicker)
 			{ widgetType = "checkbox", id = "menu_world_sharp", label = "Keep the world visible behind menus (game drops it to 1% resolution; this keeps half; turning off needs a game restart)", initialValue = true },
 			{ widgetType = "checkbox", id = "menu_black", label = "Black out the world behind menus", initialValue = false },
+			{ widgetType = "checkbox", id = "ui_follow_view", label = "UI follows your head (main menu, popups, dialogs). Off = it stays where it appears; stops the rubberbanding", initialValue = false },
 			{ widgetType = "checkbox", id = "weapon_charge_on_gun", label = "Shooting weapons: their charge strip (e.g. the heavy rifle's alt-fire shells) sits on the gun instead of the left hand", initialValue = true },
 			{ widgetType = "slider_float", id = "weapon_charge_melee_x", label = "Melee charge strip: forward (cm, from the right controller)", initialValue = 17.625, range = {-30, 30} },
 			{ widgetType = "slider_float", id = "weapon_charge_melee_y", label = "Melee charge strip: right (cm)", initialValue = 11.625, range = {-30, 30} },
@@ -354,6 +355,8 @@ local configDefinition = {
 			-- step 122 (headset 2026-11-20c): seated play = own belt height + camera raised to standing eye height
 			{ widgetType = "checkbox", id = "seated_play", label = "Seated play (own belt height, camera raised to standing height)", initialValue = false },
 			{ widgetType = "slider_float", id = "belt_drop_seated", label = "Belt height when seated: cm below your eyes", initialValue = 65.376, range = {15.0, 80.0} },
+			-- height slider: raises (plus) or lowers (minus) the whole view, hands included, on top of the UEVR standing setup
+			{ widgetType = "slider_float", id = "height_offset_cm", label = "Player height: cm added to the view (minus = lower)", initialValue = 0.0, range = {-30.0, 30.0} },
 			-- step 109: belt centre forward/back and sideways in the head-yaw frame (libs/qd_belt.lua reads them)
 			{ widgetType = "slider_float", id = "belt_fwd", label = "Belt forward: cm in front of your eyes (minus = further back)", initialValue = -21.453, range = {-25.0, 20.0} },
 			{ widgetType = "checkbox", id = "belt_body_yaw", label = "Belt turns with your body (read from your hands), not with your head", initialValue = false }, -- step 125
@@ -390,6 +393,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "secret_wall_buzz", label = "Left hand vibrates near a secret wall you can open from where you stand", initialValue = true }, -- step 143; r0.2.1 default on
 			{ widgetType = "checkbox", id = "lever_pull", label = "Pull levers by hand: grab the handle with the grab button and pull it over", initialValue = true }, -- step 157 (libs/qd_lever.lua)
 			{ widgetType = "checkbox", id = "lever_no_push", label = "Levers do not push you back: walk right up to them (their solid parts stop blocking the body)", initialValue = true }, -- step 161
+			{ widgetType = "slider_float", id = "lever_reach_cm", label = "Lever reach: how far from a lever you can still grab it (cm)", initialValue = 40.0, range = {40.0, 120.0} },
 			{ widgetType = "checkbox", id = "lever_right_hand2", label = "X on levers, switches, chests and characters: aim with the right hand", initialValue = false }, -- step 124; s131: renamed, default off (headset 2026-11-22: right-hand X fired effects twice; left hand only)
 			{ widgetType = "slider_float", id = "item_view_cm", label = "Distance from the eyes (cm)", initialValue = 50.0, range = {10.0, 120.0} }, -- step 137
 			{ widgetType = "checkbox", id = "pickup_hide_showcase", label = "Hide the game's flat \"item comes to you\" display after a pickup (the item is already in your hand)", initialValue = true },
@@ -620,7 +624,7 @@ pcall(function()
 			"#Charge strip on the right controller (old)|Melee charge strip:", "weapon_charge_melee_x", "weapon_charge_melee_y", "weapon_charge_melee_z" } },
 		{ "Hands, arms and compass", { "ik_arms", "ik_fast_math", "hand_pose_driver", "weapon_grip_pose", "weapon_grip_from_game", "weapon_grip_fit", "weapon_hand_hidden", "left_hand_hidden",
 			"compass_level", "compass_left_heading", "compass_swivel", "compass_level_yaw", "compass_flip", "dash_fx_hand", "#Weapon jump effect|Weapon jump effect:", "dash_fx_fwd", "dash_fx_right", "dash_fx_up" } },
-		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "vr_cam_fx_off", "world_detail", "world_mip_bias", "world_dither", "menus_2d", "menu_world_sharp", "menu_black",
+		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "vr_cam_fx_off", "world_detail", "world_mip_bias", "world_dither", "menus_2d", "menu_world_sharp", "menu_black", 
 			"weapon_fov_fix", "weapon_fpfov", "weapon_depth_fix", "ui_y_offset" } },
 	}
 	local DROP = { verical_status_bar = true, plain_weapon_mat = true, heal_on_shoulders = true }
@@ -631,11 +635,12 @@ pcall(function()
 	local TOP = {
 		{ "=== Belt ===", { "belt_drop", "belt_fwd", "belt_side", "belt_body_yaw", "belt_lantern" } },
 		{ "=== Seated play ===", { "seated_play", "belt_drop_seated" } },
-		{ "=== Inventory ===", { "inv_shortcut" } },
+		{ "=== Height ===", { "height_offset_cm" } },
+		{ "=== Inventory ===", { "ui_follow_view", "inv_shortcut" } },
 		{ "=== Healing items ===", { "heal_spot", "#Elbow heals (left and right)", "heal_er_fwd", "heal_er_out", "heal_er_up" } },
 		{ "=== Items shown in front of you ===", { "item_view_cm" } },
 		{ "=== Weapon grip ===", { "grip_adjust", "grip_adjust_reset" } }, -- r0.2.0: were under Developer (no group)
-		{ "=== Levers ===", { "lever_pull", "lever_no_push" } }, -- step 157/161
+		{ "=== Levers ===", { "lever_pull", "lever_no_push", "lever_reach_cm" } }, -- step 157/161
 		{ "=== Secret walls ===", { "secret_wall_buzz" } }, -- r0.2.0 (user: was hidden under Advanced)
 		{ "=== Arm HUDs ===", { "#Left arm HUD (health etc., lower arm by the glove)", "arm_hud_lf_x", "arm_hud_lf_y", "arm_hud_lf_z", "arm_hud_lf_pitch", "arm_hud_lf_yaw", "arm_hud_lf_roll",
 			"#Right charge strip (lower arm by the glove)", "arm_hud_rf_x", "arm_hud_rf_y", "arm_hud_rf_z", "arm_hud_rf_pitch", "arm_hud_rf_yaw", "arm_hud_rf_roll" } },
@@ -1325,6 +1330,7 @@ end
 
 function applyMainMenuSettings() 
 	normalPlay = false
+	QD_setMod("UI_FollowView", configui.getValue("ui_follow_view") == true and "true" or "false") -- UI follow option (default off: UI stays put, no rubberbanding)
 
 	QD_setMod("VR_2DScreenMode", "false") -- step 172: strings (a Lua boolean is ignored)
 	--QD_setMod("UI_Distance", 2.0)
@@ -1353,7 +1359,7 @@ function applyMenuSettings()
 	normalPlay = false
 	QD_setMod("VR_2DScreenMode", configui.getValue("menus_2d") ~= false and "true" or "false") -- step 172: flat-screen menus (option)
 	QD_setMod("UI_Distance", 2.8)
-	QD_setMod("UI_FollowView", "true")
+	QD_setMod("UI_FollowView", configui.getValue("ui_follow_view") == true and "true" or "false")
 
 	QD_setMod("VR_AimMethod", "0")
 	QD_setMod("VR_RoomscaleMovement", "0")
@@ -1385,7 +1391,7 @@ function applyCinematicSettings()
 	normalPlay = false
 	QD_setMod("VR_2DScreenMode", "false") -- step 172: cutscenes stay 3D as they always were (the boolean true never took effect)
 	QD_setMod("UI_Distance", 2.8)
-	QD_setMod("UI_FollowView", "true")
+	QD_setMod("UI_FollowView", configui.getValue("ui_follow_view") == true and "true" or "false")
 
 	QD_setMod("VR_AimMethod", "0")
 	QD_setMod("VR_RoomscaleMovement", "0")
@@ -4422,7 +4428,7 @@ function applyNormalModeSettings(delta)
 	QD_setMod("VR_2DScreenMode", "false") -- step 172: string (a Lua boolean is ignored)
 	--QD_setMod("UI_Distance", 2.0)
 	--QD_setMod("UI_Distance", 2.8)
-	QD_setMod("UI_FollowView", "true")
+	QD_setMod("UI_FollowView", configui.getValue("ui_follow_view") == true and "true" or "false")
 	pcall(function()
 		local uiY = configui.getValue("ui_y_offset")
 		if uiY ~= nil then QD_setMod("UI_Y_Offset", string.format("%.3f", uiY)) end
@@ -5421,6 +5427,15 @@ pcall(function()
 	T20.lever.init({uevrUtils = uevrUtils, belt = T20.belt, controllers = controllers, configui = configui, hr = reusable_hit_result,
 		log = function(m) uevr.params.functions.log_info(m) end})
 	QD.lever = T20.lever
+	-- lever reach slider: sets the grab distance (default 40 cm) and scales the floor-lever footprint with it
+	local function leverReachApply()
+		local v = configui.getValue("lever_reach_cm")
+		if type(v) ~= "number" or v < 10 then return end
+		T20.lever.REACH_CM = v
+		T20.lever.FLOOR_XY_CM = 30.0 * v / 40.0
+	end
+	pcall(leverReachApply)
+	pcall(function() configui.onUpdate("lever_reach_cm", function() pcall(leverReachApply) end) end)
 end)
 -- step 158: the lantern accessory on the belt's left hip (libs/qd_lantern.lua; option belt_lantern)
 pcall(function()
@@ -5509,6 +5524,8 @@ pcall(function()
 	T20.SEATED_LIFT_CM = 45.0
 	T20.seatedApply = function()
 		local v = configui.getValue("seated_play") == true and T20.SEATED_LIFT_CM or 0.0
+		local hv = configui.getValue("height_offset_cm")
+		if type(hv) == "number" then v = v + hv end -- height slider adds to the seated lift
 		local was = T20.seatedV or 0.0
 		if was == v then return end
 		local o = Vector3f.new(0, 0, 0)
@@ -5521,6 +5538,8 @@ pcall(function()
 	end
 	pcall(T20.seatedApply)
 	pcall(function() configui.onUpdate("seated_play", function() pcall(T20.seatedApply) end) end)
+	pcall(function() configui.onUpdate("height_offset_cm", function() pcall(T20.seatedApply) end) end)
+	pcall(function() configui.onUpdate("ui_follow_view", function() QD_setMod("UI_FollowView", configui.getValue("ui_follow_view") == true and "true" or "false") end) end)
 	if T20.belt ~= nil then -- step 120: shoulder heals use the body yaw (IK mesh, else the upper-arm anchors' follow yaw)
 		T20.belt.bodyYaw = function()
 			local y = nil
@@ -7467,6 +7486,8 @@ function on_level_change(level)
 	T20.pkBrk.list, T20.pkBrk.n, T20.pkBrk.scanT = {}, 0, 0.0 -- step 28
 	T20.pkDropW.untilT = 0.0
 	if T20.ik ~= nil then pcall(T20.ik.reset) end -- step 3: the IK copy dies with the pawn
+	-- respawn / level change: the arm HUD kept anchors and panels from the old pawn (HP bar displaced); rebuild them. Once per level, no per-frame cost
+	if T20.armhud ~= nil and T20.armhud.reset ~= nil then pcall(T20.armhud.reset) end
 	-- test 20: no pickup state may survive into the new level (actors are gone)
 	currentAvailablePickable, pickableHeld = nil, false
 	T20.pk.n, T20.pk.target, T20.pkSpawned, T20.pk.blocked = 0, nil, {}, {}

@@ -9,12 +9,15 @@ M.MAX_PIPS = 16      -- more than this -> drawn as one continuous bar
 M.REFRESH_S = 0.1    -- value reads (10 Hz)
 M.CUBE = "StaticMesh /Engine/BasicShapes/Cube.Cube" -- 100 cm cube
 M.MAT = "Material /Engine/EngineDebugMaterials/DebugMeshMaterial.DebugMeshMaterial"
-M.BARS = { "hp", "energy", "power", "jump" }
+M.BARS = { "hp", "energy", "power", "jump", "ultra" }
+M.ULTRA_MAX = 100.0 -- pawn.UltraCharge reads 101 when full (probe log 2026-12-10); the bar is clamped, tune here after a test
 M.COLOR = {
 	hp = { R = 0.85, G = 0.06, B = 0.05, A = 1.0 },
 	energy = { R = 0.15, G = 0.55, B = 1.0, A = 1.0 },
 	power = { R = 0.25, G = 0.85, B = 0.2, A = 1.0 },
 	jump = { R = 1.0, G = 0.72, B = 0.1, A = 1.0 },
+	ultra = { R = 0.55, G = 0.40, B = 1.0, A = 1.0 }, -- Storm Gem / ultra power meter: violet
+	ultraReady = { R = 0.88, G = 0.80, B = 1.0, A = 1.0 }, -- same bar when full (power ready): lighter, near white
 	bg = { R = 0.02, G = 0.02, B = 0.02, A = 1.0 },
 }
 -- panel on the bone (cm / degrees) and bar shape (cm). Tuned live with the arm_hud_* sliders.
@@ -251,6 +254,7 @@ local function destroy()
 	S.panel, S.hand, S.vis = nil, nil, nil
 	for k in pairs(S.pipN) do S.pipN[k] = nil end
 	for k in pairs(S.mid) do S.mid[k] = nil end
+	S.ultraReady = nil
 	S.tune = {}
 end
 
@@ -805,6 +809,10 @@ local function readValues(pawn)
 			v.pw = a.result
 		end)
 	end
+	v.ul = nil
+	pcall(function() v.ul = pawn.UltraCharge end)
+	if v.ul ~= nil then logOnce("ultra", "ultra bar: pawn.UltraCharge reads " .. tostring(v.ul) .. " (bar full at " .. tostring(M.ULTRA_MAX) .. ")")
+	else logOnce("ultranil", "ultra bar: pawn.UltraCharge could not be read") end
 	v.js, v.jsMax, v.jsNext = nil, nil, nil
 	local cmax, cdn, ccur, cprog, hmax = nil, nil, nil, nil, nil
 	pcall(function()
@@ -892,6 +900,7 @@ local function draw(t)
 	local n = #M.BARS
 	-- bars stacked across the back of the hand in M.BARS order
 	local b1, b2, b3, b4 = M.barOffset(1, n, t.gap), M.barOffset(2, n, t.gap), M.barOffset(3, n, t.gap), M.barOffset(4, n, t.gap)
+	local b5 = M.barOffset(5, n, t.gap)
 	drawContinuous("hp", b1, M.frac(v.hp, v.hpMax) or 0, t)
 	if type(v.enMax) == "number" and M.usePips(math.floor(v.enMax + 0.5)) then
 		drawPips("energy", b2, v.en, v.enMax, nil, t)
@@ -904,6 +913,17 @@ local function draw(t)
 	else
 		drawContinuous("jump", b4, M.frac(v.js, v.jsMax) or 0, t)
 	end
+	drawContinuous("ultra", b5, type(v.ul) == "number" and math.max(0, math.min(1, v.ul / M.ULTRA_MAX)) or 0, t)
+	-- full = ready: lighter colour (material written only when the state flips, no per-frame cost)
+	local ready = type(v.ul) == "number" and v.ul >= M.ULTRA_MAX - 0.5
+	if S.ultraReady ~= ready then
+		local mid = S.mid["ultra_fill"]
+		if mid ~= nil then
+			S.ultraReady = ready
+			pcall(function() mid:SetVectorParameterValue("Color", ready and M.COLOR.ultraReady or M.COLOR.ultra) end)
+		end
+	end
+	if S.parts["ultra_fill"] == nil then logOnce("ultrapart", "ultra bar: parts could not be created (offset " .. tostring(b5) .. " cm)") end
 	S.layoutDirty = false
 end
 
