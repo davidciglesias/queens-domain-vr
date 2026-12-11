@@ -298,7 +298,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "menus_2d", label = "Show menus (inventory, shop, save) as a flat screen in front of you", initialValue = true }, -- step 172 (user: try it against the menu flicker)
 			{ widgetType = "checkbox", id = "menu_world_sharp", label = "Keep the world visible behind menus (game drops it to 1% resolution; this keeps half; turning off needs a game restart)", initialValue = true },
 			{ widgetType = "checkbox", id = "menu_black", label = "Black out the world behind menus", initialValue = false },
-			{ widgetType = "checkbox", id = "ui_follow_view", label = "UI follows your head (main menu, popups, dialogs). Off = it stays where it appears; stops the rubberbanding", initialValue = false },
+			{ widgetType = "checkbox", id = "ui_follow_view", label = "UI follows your head (main menu, popups, dialogs). Off = it stays where it appears; stops the rubberbanding", initialValue = true },
 			{ widgetType = "checkbox", id = "weapon_charge_on_gun", label = "Shooting weapons: their charge strip (e.g. the heavy rifle's alt-fire shells) sits on the gun instead of the left hand", initialValue = true },
 			{ widgetType = "slider_float", id = "weapon_charge_melee_x", label = "Melee charge strip: forward (cm, from the right controller)", initialValue = 17.625, range = {-30, 30} },
 			{ widgetType = "slider_float", id = "weapon_charge_melee_y", label = "Melee charge strip: right (cm)", initialValue = 11.625, range = {-30, 30} },
@@ -393,7 +393,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "secret_wall_buzz", label = "Left hand vibrates near a secret wall you can open from where you stand", initialValue = true }, -- step 143; r0.2.1 default on
 			{ widgetType = "checkbox", id = "lever_pull", label = "Pull levers by hand: grab the handle with the grab button and pull it over", initialValue = true }, -- step 157 (libs/qd_lever.lua)
 			{ widgetType = "checkbox", id = "lever_no_push", label = "Levers do not push you back: walk right up to them (their solid parts stop blocking the body)", initialValue = true }, -- step 161
-			{ widgetType = "slider_float", id = "lever_reach_cm", label = "Lever reach: how far from a lever you can still grab it (cm)", initialValue = 40.0, range = {40.0, 120.0} },
+			{ widgetType = "slider_float", id = "lever_reach_cm", label = "Lever reach: how far from a lever you can still grab it (cm)", initialValue = 70.0, range = {40.0, 120.0} },
 			{ widgetType = "checkbox", id = "lever_right_hand2", label = "X on levers, switches, chests and characters: aim with the right hand", initialValue = false }, -- step 124; s131: renamed, default off (headset 2026-11-22: right-hand X fired effects twice; left hand only)
 			{ widgetType = "slider_float", id = "item_view_cm", label = "Distance from the eyes (cm)", initialValue = 50.0, range = {10.0, 120.0} }, -- step 137
 			{ widgetType = "checkbox", id = "pickup_hide_showcase", label = "Hide the game's flat \"item comes to you\" display after a pickup (the item is already in your hand)", initialValue = true },
@@ -625,7 +625,7 @@ pcall(function()
 		{ "Hands, arms and compass", { "ik_arms", "ik_fast_math", "hand_pose_driver", "weapon_grip_pose", "weapon_grip_from_game", "weapon_grip_fit", "weapon_hand_hidden", "left_hand_hidden",
 			"compass_level", "compass_left_heading", "compass_swivel", "compass_level_yaw", "compass_flip", "dash_fx_hand", "#Weapon jump effect|Weapon jump effect:", "dash_fx_fwd", "dash_fx_right", "dash_fx_up" } },
 		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "vr_cam_fx_off", "world_detail", "world_mip_bias", "world_dither", "menus_2d", "menu_world_sharp", "menu_black", 
-					"weapon_fov_fix", "weapon_fpfov", "weapon_depth_fix", "ui_y_offset" } },
+			"weapon_fov_fix", "weapon_fpfov", "weapon_depth_fix", "ui_y_offset" } },
 	}
 	local DROP = { verical_status_bar = true, plain_weapon_mat = true, heal_on_shoulders = true }
 	local DEV_TEXT = { ["--- Item HUD on left hand ---"] = true, ["--- HP HUD on left hand ---"] = true }
