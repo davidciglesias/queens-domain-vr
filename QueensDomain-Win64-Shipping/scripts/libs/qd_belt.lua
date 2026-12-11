@@ -147,12 +147,13 @@ function M.usableNow(isHealer, hp, maxHp, globalOff, canFlag)
 	return true
 end
 -- item key substring -> own check (Test 87, all items used on slot 2): "fn" = pawn bool function; "need" = usable only
--- while that pawn status component is .Applied (cures); "busy" = not usable while it is .Applied (buffs refuse re-use)
+-- while that pawn status component is .Applied (cures); "flag" = usable only while that pawn bool is true (sticky has no status
+-- component: the player keeps pawn.StickyEffectApplied); "busy" = not usable while it is .Applied (buffs refuse re-use)
 M.CAN_USE = {
 	{ "item_cure_potion", "fn", "CanUsePanacea" }, -- true while any of the six ailments is applied
 	{ "returngem", "fn", "CanUseTeleportItem" }, { "tp_crystal", "fn", "CanUseTeleportItem" }, -- incl. the infinite ones
 	{ "item_cure_poison", "need", "PoisonStatusEffect" }, { "item_cure_weaken", "need", "WeakenStatusEffect" },
-	{ "item_cure_disease", "need", "DiseaseStatusEffect" }, { "item_cure_sticky", "need", "StickyStatusEffect" },
+	{ "item_cure_disease", "need", "DiseaseStatusEffect" }, { "item_cure_sticky", "flag", "StickyEffectApplied" },
 	{ "item_cure_binding", "need", "BindingStatusEffect" }, { "item_cure_heavy", "need", "HeavyStatusEffect" },
 	{ "item_resist_mp_potion", "busy", "MagicRotResistStatusEffect" }, { "item_iron_fruit", "busy", "IronskinFruitStatusEffect" },
 	{ "item_iron_potion", "busy", "IronskinPotionStatusEffect" }, { "item_berserk_fruit", "busy", "BerserkFruitStatusEffect" },
@@ -166,7 +167,7 @@ function M.canUseFn(key, tbl)
 end
 -- pure: own-check result -> canFlag for usableNow (v = function result or the status .Applied flag)
 function M.checkFlag(kind, v)
-	if kind == "fn" or kind == "need" then return v == true end
+	if kind == "fn" or kind == "need" or kind == "flag" then return v == true end
 	if kind == "busy" then return v ~= true end
 	return nil
 end
@@ -615,6 +616,7 @@ function M.useCheck(pawn, n)
 			if inf ~= nil and inf.fn ~= nil then
 				local okC, r = pcall(function()
 					if inf.kind == "fn" then return pawn[inf.fn](pawn) end
+					if inf.kind == "flag" then return pawn[inf.fn] end
 					local c = pawn[inf.fn]
 					return c ~= nil and c.Applied == true
 				end)
