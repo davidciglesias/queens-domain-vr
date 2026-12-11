@@ -625,7 +625,7 @@ pcall(function()
 		{ "Hands, arms and compass", { "ik_arms", "ik_fast_math", "hand_pose_driver", "weapon_grip_pose", "weapon_grip_from_game", "weapon_grip_fit", "weapon_hand_hidden", "left_hand_hidden",
 			"compass_level", "compass_left_heading", "compass_swivel", "compass_level_yaw", "compass_flip", "dash_fx_hand", "#Weapon jump effect|Weapon jump effect:", "dash_fx_fwd", "dash_fx_right", "dash_fx_up" } },
 		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "vr_cam_fx_off", "world_detail", "world_mip_bias", "world_dither", "menus_2d", "menu_world_sharp", "menu_black", 
-			"weapon_fov_fix", "weapon_fpfov", "weapon_depth_fix", "ui_y_offset" } },
+					"weapon_fov_fix", "weapon_fpfov", "weapon_depth_fix", "ui_y_offset" } },
 	}
 	local DROP = { verical_status_bar = true, plain_weapon_mat = true, heal_on_shoulders = true }
 	local DEV_TEXT = { ["--- Item HUD on left hand ---"] = true, ["--- HP HUD on left hand ---"] = true }
@@ -7488,6 +7488,7 @@ function on_level_change(level)
 	if T20.ik ~= nil then pcall(T20.ik.reset) end -- step 3: the IK copy dies with the pawn
 	-- respawn / level change: the arm HUD kept anchors and panels from the old pawn (HP bar displaced); rebuild them. Once per level, no per-frame cost
 	if T20.armhud ~= nil and T20.armhud.reset ~= nil then pcall(T20.armhud.reset) end
+	if T20.lantern ~= nil and T20.lantern.reset ~= nil then pcall(T20.lantern.reset) end -- lantern: drop a held lantern and hand the light back; the hip lantern is rebuilt on the next tick
 	-- test 20: no pickup state may survive into the new level (actors are gone)
 	currentAvailablePickable, pickableHeld = nil, false
 	T20.pk.n, T20.pk.target, T20.pkSpawned, T20.pk.blocked = 0, nil, {}, {}
