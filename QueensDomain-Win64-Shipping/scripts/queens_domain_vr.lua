@@ -4599,7 +4599,32 @@ function applyNormalModeSettings(delta)
 end
 
 
+-- controller reconnect watcher: after a controller loses power / tracking and comes back, the hands, belt cards and arm HUD
+-- kept their old state (belt chain visible, nothing to grab, status/coin UI gone). Level changes already rebuild them;
+-- this does the same when both controller indices are valid again after a change. Polls twice a second, no other cost.
+T20.ctl = { L = nil, R = nil, t = 0.0 }
+function T20.controllerWatch()
+	local now = os.clock()
+	local C = T20.ctl
+	if now < C.t then return end
+	C.t = now + 0.5
+	local l, r = vr.get_left_controller_index(), vr.get_right_controller_index()
+	if C.L == nil then C.L, C.R = l, r return end
+	if l == C.L and r == C.R then return end
+	uevr.params.functions.log_info(string.format("[CTRL] controller indices L %s -> %s, R %s -> %s", tostring(C.L), tostring(l), tostring(C.R), tostring(r)))
+	C.L, C.R = l, r
+	if type(l) ~= "number" or type(r) ~= "number" or l < 0 or r < 0 then return end -- one is still gone: wait for both
+	uevr.params.functions.log_info("[CTRL] both controllers back: rebuilding hands, belt and arm HUD")
+	pcall(controllers.createController, 0)
+	pcall(controllers.createController, 1)
+	pcall(initHands)
+	if T20.belt ~= nil then pcall(T20.belt.reset) end
+	if T20.armhud ~= nil and T20.armhud.reset ~= nil then pcall(T20.armhud.reset) end
+	if T20.lantern ~= nil and T20.lantern.reset ~= nil then pcall(T20.lantern.reset) end
+end
+
 uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
+	pcall(T20.controllerWatch)
 	hookFuntionsForRuntimeGeneratedClasses()		
 	pcall(updateDebugHitboxes, delta)
 	pcall(updateChargeBars)
