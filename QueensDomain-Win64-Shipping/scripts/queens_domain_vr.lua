@@ -356,6 +356,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "seated_play", label = "Seated play (own belt height, camera raised to standing height)", initialValue = false },
 			{ widgetType = "slider_float", id = "belt_drop_seated", label = "Belt height when seated: cm below your eyes", initialValue = 65.376, range = {15.0, 80.0} },
 			-- height slider: raises (plus) or lowers (minus) the whole view, hands included, on top of the UEVR standing setup
+			{ widgetType = "button", id = "rebuild_ui", label = "Rearm all UI (hands, belt, arm HUD, lantern) - use if something vanished" },
 			{ widgetType = "slider_float", id = "height_offset_cm", label = "Player height: cm added to the view (minus = lower)", initialValue = 0.0, range = {-30.0, 30.0} },
 			-- step 109: belt centre forward/back and sideways in the head-yaw frame (libs/qd_belt.lua reads them)
 			{ widgetType = "slider_float", id = "belt_fwd", label = "Belt forward: cm in front of your eyes (minus = further back)", initialValue = -21.453, range = {-25.0, 20.0} },
@@ -600,7 +601,7 @@ pcall(function()
 	local GROUPS = {
 		{ "Swing combat", { "6dof_right", "button_layout", "motion_swing_speed", "motion_swing_cooldown", "motion_hit_window", "hit_haptics", "still_release_cancel",
 			"charge_on_swing", "charge_haptics", "charge_glow", "rush_buffer", "rush_earliest", "l2_native_dodge", "l2_stab_gesture", "stab_outward", "stab_axis" } },
-		{ "Movement", { "rstick_turn", "rstick_turn_speed", "rstick_dodge", "disable_dodge", "roomscale" } },
+		{ "Movement", { "rstick_dodge", "disable_dodge", "roomscale" } },
 		{ "Shooting and crosshairs", { "aim_ranged_right", "ranged_hold_fire", "ranged_fire_buffer", "aim_grip_right", "crosshair_color_right",
 			"#Game crosshair|Game crosshair", "game_crosshair", "game_crosshair_gaze", "crosshair_on_top", "crosshair_bold", "crosshair_size", "crosshair_brightness", "crosshair_color" } },
 		{ "Throwing knives (left hand)", { "aim_dot", "aim_dot_size", "hide_knife_model", "knife_point_pose", "throw_from_hand", "throw_aim_pitch", "throw_aim_yaw",
@@ -624,7 +625,7 @@ pcall(function()
 			"#Charge strip on the right controller (old)|Melee charge strip:", "weapon_charge_melee_x", "weapon_charge_melee_y", "weapon_charge_melee_z" } },
 		{ "Hands, arms and compass", { "ik_arms", "ik_fast_math", "hand_pose_driver", "weapon_grip_pose", "weapon_grip_from_game", "weapon_grip_fit", "weapon_hand_hidden", "left_hand_hidden",
 			"compass_level", "compass_left_heading", "compass_swivel", "compass_level_yaw", "compass_flip", "dash_fx_hand", "#Weapon jump effect|Weapon jump effect:", "dash_fx_fwd", "dash_fx_right", "dash_fx_up" } },
-		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "vr_cam_fx_off", "world_detail", "world_mip_bias", "world_dither", "menus_2d", "menu_world_sharp", "menu_black", 
+		{ "Status effects and picture", { "status_fx_eyes", "eye_ss_off", "vr_cam_fx_off", "world_detail", "world_mip_bias", "world_dither", "menus_2d", "menu_world_sharp", "menu_black",
 			"weapon_fov_fix", "weapon_fpfov", "weapon_depth_fix", "ui_y_offset" } },
 	}
 	local DROP = { verical_status_bar = true, plain_weapon_mat = true, heal_on_shoulders = true }
@@ -633,10 +634,12 @@ pcall(function()
 	local byId, inGroup = {}, {}
 	for _, it in ipairs(layout) do if it.id ~= nil then byId[it.id] = it end end
 	local TOP = {
+		{ "=== Fix UI ===", { "rebuild_ui" } },
+		{ "=== Turning and UI ===", { "rstick_turn", "rstick_turn_speed", "ui_follow_view" } },
 		{ "=== Belt ===", { "belt_drop", "belt_fwd", "belt_side", "belt_body_yaw", "belt_lantern" } },
 		{ "=== Seated play ===", { "seated_play", "belt_drop_seated" } },
 		{ "=== Height ===", { "height_offset_cm" } },
-		{ "=== Inventory ===", { "ui_follow_view", "inv_shortcut" } },
+		{ "=== Inventory ===", { "inv_shortcut" } },
 		{ "=== Healing items ===", { "heal_spot", "#Elbow heals (left and right)", "heal_er_fwd", "heal_er_out", "heal_er_up" } },
 		{ "=== Items shown in front of you ===", { "item_view_cm" } },
 		{ "=== Weapon grip ===", { "grip_adjust", "grip_adjust_reset" } }, -- r0.2.0: were under Developer (no group)
@@ -4259,7 +4262,15 @@ end
 T20.rrT = 0
 -- energy-using MELEE weapons: they consume battery like the guns but are swung, so they keep the gesture (no ranged mode).
 -- Keys are the weapon script class names (seen in the log as [RANGED] ... weapon=). Add a name here to exempt another weapon.
-T20.rrMelee = { EnergyBallHammer_WeaponScript_C = true, EnergySword_WeaponScript_C = true, EnergySpear_WeaponScript_C = true, CyberHammer_WeaponScript_C = true }
+-- EnergySword = Plasma sword and CyberSword = Soldier's Shock Blade are GUESSES from the SDK names (CyberHammer confirmed by the user);
+-- the log line "[RANGED] weapon equipped: ... item=..." shows each battery weapon's in-game name so they can be checked.
+T20.rrMelee = { EnergySpear_WeaponScript_C = true, EnergySword_WeaponScript_C = true, CyberSword_WeaponScript_C = true,
+	CyberHammer_WeaponScript_C = true }
+-- melee weapons whose special (L2 / RT) fires at once, no stab gesture: the energy ones just discharge (the armed stab could lock
+-- up).
+T20.rrAltSet = { EnergySpear_WeaponScript_C = true, EnergySword_WeaponScript_C = true, CyberSword_WeaponScript_C = true,
+	CyberHammer_WeaponScript_C = true }
+T20.rrAlt = false
 function T20.rrTick(delta)
 	T20.rrT = T20.rrT - (delta or 0)
 	if T20.rrT > 0 then return end
@@ -4270,11 +4281,22 @@ function T20.rrTick(delta)
 		local w = pawn ~= nil and pawn.CurrentInHandWeapon or nil
 		local it = w ~= nil and w.ItemData or nil
 		if it ~= nil then on = it["Consumes Battery"] == true end
+		local battery = on
+		T20.rrAlt = false
 		if w ~= nil then
 			local okN, cn = pcall(function() return w:get_class():get_fname():to_string() end)
 			if okN and cn ~= nil then
 				T20.rrCls = cn
 				if on and T20.rrMelee[cn] then on = false end -- energy melee weapon: not ranged
+				T20.rrAlt = T20.rrAltSet[cn] == true
+				if cn ~= T20.rrLogCls then -- once per weapon: script name + in-game name, to check the lists above
+					T20.rrLogCls = cn
+					if battery or T20.rrAlt then
+						local nm = ""
+						pcall(function() nm = it.Name_0:ToString() end)
+						uevr.params.functions.log_info("[RANGED] weapon equipped: " .. cn .. " item=\"" .. tostring(nm) .. "\" battery=" .. tostring(battery) .. " altNoGesture=" .. tostring(T20.rrAlt))
+					end
+				end
 			end
 		end
 	end
@@ -4612,6 +4634,18 @@ end
 -- controller reconnect watcher: after a controller loses power / tracking and comes back, the hands, belt cards and arm HUD
 -- kept their old state (belt chain visible, nothing to grab, status/coin UI gone). Level changes already rebuild them;
 -- this does the same when both controller indices are valid again after a change. Polls twice a second, no other cost.
+-- rebuild everything that hangs off the controllers and the pawn: hands, belt cards, arm HUD (status, coin, compass), lantern.
+-- Used by the controller watcher below and by the menu button "Rearm all UI".
+function T20.rebuildUI(why)
+	uevr.params.functions.log_info("[CTRL] rebuilding hands, belt, arm HUD and lantern (" .. tostring(why) .. ")")
+	pcall(controllers.createController, 0)
+	pcall(controllers.createController, 1)
+	pcall(initHands)
+	if T20.belt ~= nil then pcall(T20.belt.reset) end
+	if T20.armhud ~= nil and T20.armhud.reset ~= nil then pcall(T20.armhud.reset) end
+	if T20.lantern ~= nil and T20.lantern.reset ~= nil then pcall(T20.lantern.reset) end
+end
+pcall(function() configui.onUpdate("rebuild_ui", function() T20.rebuildUI("menu button") end) end)
 T20.ctl = { L = nil, R = nil, t = 0.0 }
 function T20.controllerWatch()
 	local now = os.clock()
@@ -4624,13 +4658,7 @@ function T20.controllerWatch()
 	uevr.params.functions.log_info(string.format("[CTRL] controller indices L %s -> %s, R %s -> %s", tostring(C.L), tostring(l), tostring(C.R), tostring(r)))
 	C.L, C.R = l, r
 	if type(l) ~= "number" or type(r) ~= "number" or l < 0 or r < 0 then return end -- one is still gone: wait for both
-	uevr.params.functions.log_info("[CTRL] both controllers back: rebuilding hands, belt and arm HUD")
-	pcall(controllers.createController, 0)
-	pcall(controllers.createController, 1)
-	pcall(initHands)
-	if T20.belt ~= nil then pcall(T20.belt.reset) end
-	if T20.armhud ~= nil and T20.armhud.reset ~= nil then pcall(T20.armhud.reset) end
-	if T20.lantern ~= nil and T20.lantern.reset ~= nil then pcall(T20.lantern.reset) end
+	T20.rebuildUI("both controllers back")
 end
 
 uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
@@ -5803,11 +5831,12 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
 						-- step 56: ranged right-hand weapons (casters / guns, T20.rrOn): L2 = their own alt attack, no stab gesture,
 						-- no dodge facing / HMD aim (they aim with the right hand, step 54)
 						local ranged = T20.rrOn == true
-						local stabMode = not ranged and configui.getValue("l2_stab_gesture") ~= false and configui.getValue("6dof_right") == true
+						local noGesture = ranged or T20.rrAlt == true -- ranged guns/casters, plus the melee weapons in T20.rrAltSet
+						local stabMode = not noGesture and configui.getValue("l2_stab_gesture") ~= false and configui.getValue("6dof_right") == true
 						if state.Gamepad.bLeftTrigger > 200 or (l2DodgeHeld and state.Gamepad.bLeftTrigger > 100) then
 							if ranged and T20.gunfix ~= nil then pcall(T20.gunfix.arm) end -- step 138
 							if not l2DodgeHeld then
-								if ranged then
+								if noGesture then
 									local okA, errA = pcall(function() activeWeapon:AltAttackPressed() end)
 									pcall(meleeLog, "L2 ranged alt attack " .. (okA and "pressed" or ("error " .. tostring(errA))))
 								elseif stabMode then
