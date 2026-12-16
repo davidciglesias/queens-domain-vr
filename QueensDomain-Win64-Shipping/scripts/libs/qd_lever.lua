@@ -27,6 +27,11 @@ M.GRAB_MAX_DEG = 180.0 -- grab the handle's half: at most this far from straight
 -- step 163 (user 2026-12-07: floor levers needed crouching and a precise angle; the left hand down there grabbed belt items
 -- and the press threw the weapon): a floor lever is in reach with the hand anywhere above its footprint, and the pull is
 -- the hand's travel along the lean axis, not an angle about the hub
+-- long wall levers took a lot of hand travel: the pull follows the handle tip around the hub, so a handle L cm long needs an arc of
+-- L * swing(rad) of hand movement (60 cm handle: ~140 cm). Past ARC_CM of travel the swing is sped up (the hand's angle counts
+-- more) so every wall lever needs about the same reach; short handles are unchanged. Raise ARC_CM for the old feel.
+M.ARC_CM = 50.0
+M.MIN_ROOM_EFF = 25.0 -- deg: the sped-up swing never gets shorter than this
 M.FLOOR_XY_CM = 30.0   -- floor lever: hand within this of the box's footprint seen from above...
 M.FLOOR_UP_CM = 100.0  -- ...and from 10 cm below the box up to this far above its top
 M.FLOOR_SWEEP_CM = 45.0 -- floor lever: hand travel along the lean axis for the whole swing
@@ -190,6 +195,10 @@ function M.step(T, inp, out)
 				end
 				T.room = math.max(M.MIN_ROOM_DEG, M.ROOM_F * ((T.target > T.a0) and ((c.bottom or M.BOTTOM_DEG) - T.deg0)
 					or (T.deg0 - (c.top or M.TOP_DEG))))
+				if type(c.L) == "number" and c.L > 0.0 and M.ARC_CM > 0.0 then -- long handle: less hand angle for the whole pull
+					local gain = math.max(1.0, c.L * math.rad(T.room) / M.ARC_CM)
+					T.room = math.max(M.MIN_ROOM_EFF, T.room / gain)
+				end
 			end
 			out.grabbed = true
 			fill(T, out)

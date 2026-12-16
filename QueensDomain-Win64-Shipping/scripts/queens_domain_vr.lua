@@ -260,7 +260,9 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "roomscale", label = "Roomscale movement (A/B test for weapon drift)", initialValue = true },
 			{ widgetType = "checkbox", id = "inv_shortcut", label = "Open the status screen with View / Back (turn off if it opens on its own)", initialValue = false }, -- r0.2.1: default off (users opened it by accident)
 			{ widgetType = "checkbox", id = "l2_native_dodge", label = "Special button (RT; Classic: L2) = weapon alt attack (sword: forward stab, spear: stab then back off) toward where you look", initialValue = true },
-			{ widgetType = "checkbox", id = "rstick_turn", label = "Right stick = smooth turn left/right (off = right stick dodge below)", initialValue = true },
+			{ widgetType = "combo", id = "turn_mode", label = "Right stick turning", selections = {"Smooth turn", "Snap turn", "Snap turn (UEVR's own)", "Off (game default / dodge)"}, initialValue = 1, width = 220 },
+			{ widgetType = "combo", id = "snap_angle", label = "Snap turn angle (degrees)", selections = {"15", "22.5", "30", "45", "60"}, initialValue = 4, width = 150 },
+			{ widgetType = "slider_float", id = "snap_deadzone", label = "Snap turn: how far to push the stick before it turns (higher = firmer push, fewer accidental turns)", initialValue = 0.7, range = {0.3, 0.95} },
 			{ widgetType = "slider_float", id = "rstick_turn_speed", label = "Smooth turn speed (x game turn rate)", initialValue = 1.0, range = {0.2, 2.0} },
 			{ widgetType = "checkbox", id = "rstick_dodge", label = "Right stick = directional dodge (only when smooth turn is off)", initialValue = false },
 			-- test 16
@@ -321,6 +323,8 @@ local configDefinition = {
 			{ widgetType = "slider_float", id = "arm_hud_rf_roll", label = "Right arm HUD (charge strip, lower arm by the glove): roll", initialValue = 0.0, range = {-180.0, 180.0} },
 			{ widgetType = "checkbox", id = "ranged_fire_buffer", label = "Shooting weapons: a pull during the gun's fire delay fires as soon as it is ready", initialValue = true },
 			{ widgetType = "checkbox", id = "ranged_hold_fire", label = "Shooting weapons: holding the trigger keeps firing like the game (full-auto guns repeat)", initialValue = true },
+			{ widgetType = "checkbox", id = "ranged_use_cursor", label = "Energy weapons always aim with the right hand (the green cursor), main and special attack. Off = right hand only around a shot", initialValue = true },
+			{ widgetType = "slider_float", id = "throw_aim_hold_s", label = "After a throw, the left hand keeps the aim this long (s). Lower = energy shots get the right-hand aim back sooner", initialValue = 0.7, range = {0.2, 1.5} },
 			{ widgetType = "checkbox", id = "aim_ranged_right", label = "Energy / shooting weapons aim with the right hand (second crosshair; throws still aim with the left)", initialValue = true },
 			{ widgetType = "checkbox", id = "aim_grip_right", label = "Right grip moves (weapon jumps etc.) aim with the right hand", initialValue = true },
 			{ widgetType = "slider_float", id = "throw_aim_pitch", label = "Left-hand throw aim: raise toward the back of the hand (deg; 35 = along the fingers; 0 with sideways 0 = plain controller aim)", initialValue = 35.0, range = {-90, 90} },
@@ -635,7 +639,8 @@ pcall(function()
 	for _, it in ipairs(layout) do if it.id ~= nil then byId[it.id] = it end end
 	local TOP = {
 		{ "=== Fix UI ===", { "rebuild_ui" } },
-		{ "=== Turning and UI ===", { "rstick_turn", "rstick_turn_speed", "ui_follow_view" } },
+		{ "=== Shooting ===", { "ranged_use_cursor", "throw_aim_hold_s" } },
+		{ "=== Turning and UI ===", { "turn_mode", "rstick_turn_speed", "snap_angle", "snap_deadzone", "ui_follow_view" } },
 		{ "=== Belt ===", { "belt_drop", "belt_fwd", "belt_side", "belt_body_yaw", "belt_lantern" } },
 		{ "=== Seated play ===", { "seated_play", "belt_drop_seated" } },
 		{ "=== Height ===", { "height_offset_cm" } },
@@ -4407,6 +4412,10 @@ T20.RR_FIRE_KEEP = 0.9
 T20.RR_TAP_S = 0.05
 T20.rf = { prev = false, untilT = 0.0, t0 = 0.0, wait = false, ticks = 0, pulseT = 0.0, pr = false, pl = false }
 function T20.rrFireXInput(g, now)
+	if configui.getValue("ranged_use_cursor") ~= false then
+		if (g.wButtons & XINPUT_GAMEPAD_X) ~= 0 then T20.rrXUntil = now + 1.0 end -- grab / interact: the left hand aims for a moment
+		if now >= (T20.rrXUntil or 0) then return end -- right aim is already on: presses go straight through
+	end
 	local F = T20.rf
 	local r, l = g.bRightTrigger > 200, g.bLeftTrigger > 200
 	local any = r or l
@@ -4446,7 +4455,7 @@ function T20.rrXInput(state)
 	if T20.phys.on then mask = mask | XINPUT_GAMEPAD_RIGHT_SHOULDER end
 	local lb = (g.wButtons & mask) ~= 0
 	if lb and not T20.rrLbPrev then
-		T20.rrThrowT = now + T20.RR_THROW_S
+		T20.rrThrowT = now + (configui.getValue("throw_aim_hold_s") or T20.RR_THROW_S)
 		T20.rrLbUntil = now + T20.RR_LB_DELAY
 		if T20.la.on ~= true then pcall(function() QD_setMod("VR_AimMethod", "3") end) end -- step 138: the left aim already on keeps its view offset
 	end
@@ -4473,6 +4482,10 @@ function applyNormalModeSettings(delta)
 	-- step 54: right-hand ranged weapon -> right controller aims (2), except just after a left grip (throw window);
 	-- step 138: only around a shot (T20.rrFireXInput), else the left hand aims (pickups, levers)
 	local rrAim = T20.rrOn == true and os.clock() < T20.rf.untilT and os.clock() >= (T20.rrThrowT or 0)
+	-- energy weapons always aim with the right hand (the green cursor); the left hand aims only for 1 s after X (grab / interact)
+	-- and in the throw window, as before
+	if configui.getValue("ranged_use_cursor") ~= false and T20.rrOn == true and os.clock() >= (T20.rrXUntil or 0)
+		and os.clock() >= (T20.rrThrowT or 0) then rrAim = true end
 	if os.clock() < (T20.rgAimT or 0) then rrAim = true end -- step 57: right grip move window
 	T20.la.was, T20.la.on = T20.la.on, false -- step 79c: set again by T20.laTick while it drives the left aim
 	if nativeDodgeAimLeft > 0 then
@@ -4646,12 +4659,99 @@ function T20.rebuildUI(why)
 	if T20.lantern ~= nil and T20.lantern.reset ~= nil then pcall(T20.lantern.reset) end
 end
 pcall(function() configui.onUpdate("rebuild_ui", function() T20.rebuildUI("menu button") end) end)
+-- this mod's own snap turn. Writing the control yaw directly made later turns snap back to the first angle and blocked movement,
+-- so the instant turn is done like UEVR's own snap turn: by turning UEVR's view rotation offset (T20.snapInstant). If that API is
+-- missing or the offset is not a plain yaw, it falls back to a fast sweep through the game's own stick turn: a full-tilt stick is fed
+-- until the control yaw has moved by the chosen angle (measured), then cut.
+-- The stick must come back near centre before the next turn, and turns are never closer than SNAP_MIN_GAP.
+-- Returns the stick value (-1..1) to hand to the game (0 for the instant turn). Called from the xinput handler.
+function T20.snapInstant(dir, ang)
+	local S = T20.snap
+	if vr.get_rotation_offset == nil or vr.set_rotation_offset == nil or Quaternionf == nil then return false end
+	if S.q == nil then S.q = Quaternionf.new(0, 0, 0, 0) end
+	local q = S.q
+	q:set(0, 0, 0, 0)
+	vr.get_rotation_offset(q)
+	local qx, qy, qz, qw = q.x, q.y, q.z, q.w
+	if not T20.throw.pureYaw(qx, qy, qz, qw) then return false end
+	-- UEVR shows the world at flat(view rotation) * offset * headset; a game yaw of +a is a turn of -a about +Y there, so turning
+	-- the view right by ang = offset' = turnY(-ang) * offset (qd_throw.offsetTurn)
+	local nx, ny, nz, nw = T20.throw.offsetTurn(qx, qy, qz, qw, -dir * ang)
+	q:set(nx, ny, nz, nw)
+	return pcall(vr.set_rotation_offset, q)
+end
+T20.snap = { ready = true, last = -10.0, active = false, y0 = 0.0, t0 = 0.0, dir = 1, ang = 45.0, rate = nil, logN = 0 }
+T20.SNAP_ANGLES = { 15.0, 22.5, 30.0, 45.0, 60.0 }
+T20.SNAP_MIN_GAP = 0.15
+function T20.ownSnap(x)
+	local S = T20.snap
+	local now = os.clock()
+	if S.chkT ~= nil and now >= S.chkT then -- instant turn done earlier: how far did the headset's world yaw really move?
+		S.chkT = nil
+		pcall(function()
+			local hd = controllers.getController(2)
+			if hd ~= nil and S.logN < 25 then
+				S.logN = S.logN + 1
+				local d = ((hd:K2_GetComponentRotation().Yaw - S.hy0 + 180.0) % 360.0) - 180.0
+				uevr.params.functions.log_info(string.format("[SNAP] instant turn asked %.1f deg, headset yaw moved %.1f deg (positive = right)", S.want, d))
+			end
+		end)
+	end
+	local pc = uevr.api:get_player_controller(0)
+	local cr = pc ~= nil and pc.ControlRotation or nil
+	local y = cr ~= nil and cr.Yaw or nil
+	if type(y) ~= "number" then S.active = false return 0.0 end
+	if S.active then
+		local d = (((y - S.y0 + 180.0) % 360.0) - 180.0) * S.dir
+		local el = now - S.t0
+		local lead = (S.rate or 120.0) * 0.03 -- stop a little early: the game applies one more step after the stick is cut
+		if d >= S.ang - math.max(lead, 1.0) or el > 1.2 then
+			S.active = false
+			if el > 0.02 and d > 1.0 then S.rate = d / el end
+			if S.logN < 25 then
+				S.logN = S.logN + 1
+				uevr.params.functions.log_info(string.format("[SNAP] turned %.1f of %.1f deg in %.2f s (%.0f deg/s)", d, S.ang, el, d / math.max(el, 0.001)))
+			end
+			return 0.0
+		end
+		return S.dir * 1.0
+	end
+	local ax = math.abs(x)
+	local trig = configui.getValue("snap_deadzone")
+	if type(trig) ~= "number" then trig = 0.7 end
+	if not S.ready then
+		if ax < math.min(0.3, trig * 0.4) then S.ready = true end
+		return 0.0
+	end
+	if ax < trig or now - S.last < T20.SNAP_MIN_GAP then return 0.0 end
+	local idx = configui.getValue("snap_angle")
+	S.ang = T20.SNAP_ANGLES[type(idx) == "number" and idx or 4] or 45.0
+	S.dir = x > 0 and 1 or -1
+	S.ready, S.last = false, now
+	local hy = nil
+	pcall(function() hy = controllers.getController(2):K2_GetComponentRotation().Yaw end)
+	if T20.snapInstant(S.dir, S.ang) then
+		if type(hy) == "number" then S.hy0, S.want, S.chkT = hy, S.dir * S.ang, now + 0.3 end
+		return 0.0
+	end
+	S.y0, S.t0, S.active = y, now, true -- no usable view offset: fast sweep through the game's own turn
+	return S.dir * 1.0
+end
+-- show only the sliders that belong to the chosen turning mode (smooth: speed; snap: angle + push; UEVR snap: push)
+function T20.turnUiApply()
+	local tm = configui.getValue("turn_mode") or 1
+	configui.hideWidget("rstick_turn_speed", tm ~= 1)
+	configui.hideWidget("snap_angle", tm ~= 2)
+	configui.hideWidget("snap_deadzone", tm ~= 2 and tm ~= 3)
+end
+pcall(function() configui.onUpdate("turn_mode", function() pcall(T20.turnUiApply) end) end)
 T20.ctl = { L = nil, R = nil, t = 0.0 }
 function T20.controllerWatch()
 	local now = os.clock()
 	local C = T20.ctl
 	if now < C.t then return end
 	C.t = now + 0.5
+	if not T20.turnUiDone then T20.turnUiDone = pcall(T20.turnUiApply) end -- once the menu exists
 	local l, r = vr.get_left_controller_index(), vr.get_right_controller_index()
 	if C.L == nil then C.L, C.R = l, r return end
 	if l == C.L and r == C.R then return end
@@ -5891,7 +5991,29 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
 				-- test 20: ...unless an item is targeted (pickup_assist grabs it with X below)
 				if not canInteract() and (currentAvailablePickable == nil or configui.getValue("pickup_assist") == false) then state.Gamepad.wButtons = state.Gamepad.wButtons & ~XINPUT_GAMEPAD_X end
 				-- test 18: right stick = the game's own smooth turn (X only, scaled; Y zeroed so the view never pitches)
-				if configui.getValue("rstick_turn") ~= false then
+				local turnMode = configui.getValue("turn_mode") or 1 -- 1 smooth, 2 snap (this mod), 3 snap (UEVR), 4 off
+				if turnMode == 2 or turnMode == 3 then
+					-- snap turn: UEVR already did its step; the game must not also turn from the same stick push (that was the 45 -> ~180 turn)
+					local rxIn = state.Gamepad.sThumbRX
+					state.Gamepad.sThumbRX = 0
+					state.Gamepad.sThumbRY = 0
+					if turnMode == 2 then
+						local okS, out = pcall(T20.ownSnap, rxIn / 32767.0)
+						if okS and type(out) == "number" and out ~= 0.0 then state.Gamepad.sThumbRX = out > 0 and 32767 or -32768 end
+					end
+					-- UEVR re-arms the snap at the same stick value that triggers it, so the stick wobbling back through a low
+					-- threshold turns again and again. A higher threshold makes it one firm push = one turn. (QD_setMod only
+					-- writes when the value changes.)
+					local dz = configui.getValue("snap_deadzone")
+					if type(dz) == "number" and turnMode == 3 then
+						QD_setMod("VR_SnapturnJoystickDeadzone", string.format("%.2f", dz))
+						if not T20.snapDzLogged then
+							T20.snapDzLogged = true
+							local okG, cur = pcall(vr.get_mod_value, vr, "VR_SnapturnJoystickDeadzone")
+							uevr.params.functions.log_info("[SNAP] deadzone set " .. string.format("%.2f", dz) .. ", UEVR reports: " .. tostring(okG and cur or "unreadable"))
+						end
+					end
+				elseif turnMode == 1 then
 					local k = configui.getValue("rstick_turn_speed") or 1.0
 					if k ~= 1.0 then
 						local rx = math.floor(state.Gamepad.sThumbRX * k)

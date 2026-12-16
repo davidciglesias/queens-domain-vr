@@ -11,7 +11,7 @@ M.CAMERA_CLASS = "Class /Script/Engine.CameraComponent"
 M.SCAN_S = 0.5
 M.MAX_FX = 16
 -- step 123 (headset 2026-11-20d: "too weak, can barely tell"): ~2.4x vignette, ~2x tint, deeper pulse
-M.VIG_ADD = 2.6   -- vignette added at full strength (on top of the camera's own value)
+M.VIG_ADD = 1.6   -- vignette added at full strength (on top of the camera's own value)
 M.TINT_K = 0.65   -- how far the whole view tints toward the effect colour at full strength
 M.PULSE_MIN = 0.4 -- strength = opacity * (PULSE_MIN + (1 - PULSE_MIN) * pulse)
 -- colours by material name (lower case substring), first match wins. Test 90: the brush material is a
