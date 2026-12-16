@@ -17,6 +17,7 @@ M.COLOR = {
 	power = { R = 0.25, G = 0.85, B = 0.2, A = 1.0 },
 	jump = { R = 1.0, G = 0.72, B = 0.1, A = 1.0 },
 	ultra = { R = 0.55, G = 0.40, B = 1.0, A = 1.0 }, -- Storm Gem / ultra power meter: violet
+	fly = { R = 0.30, G = 0.90, B = 0.35, A = 1.0 }, -- Flying Mushroom Fossil jetpack (game widget StrangeMushroom_HUD): green, extra bar only while equipped
 	ultraReady = { R = 0.88, G = 0.80, B = 1.0, A = 1.0 }, -- same bar when full (power ready): lighter, near white
 	bg = { R = 0.02, G = 0.02, B = 0.02, A = 1.0 },
 }
@@ -809,6 +810,22 @@ local function readValues(pawn)
 			v.pw = a.result
 		end)
 	end
+	-- Flying Mushroom Fossil jetpack: pawn.StrangeMushroomLogic (.Enabled while equipped, .RemainingHeight refills). The game's own
+	-- green widget (pawn.HUD.StrangeMushroom_HUD) is hidden while the arm bar is shown.
+	v.flyOn, v.fly = false, nil
+	pcall(function()
+		local lg = pawn.StrangeMushroomLogic
+		if lg ~= nil and lg.Enabled == true then
+			v.flyOn = true
+			v.fly = lg.RemainingHeight
+			if type(v.fly) == "number" and v.fly > (S.flyMax or 0.0) then S.flyMax = v.fly end
+			if os.clock() >= (S.flyHideT or 0.0) then
+				S.flyHideT = os.clock() + 1.0
+				local w = pawn.HUD ~= nil and pawn.HUD.StrangeMushroom_HUD or nil
+				if w ~= nil then w:SetVisibility(2) end -- 2 = Hidden
+			end
+		end
+	end)
 	v.ul = nil
 	pcall(function() v.ul = pawn.UltraCharge end)
 	if v.ul ~= nil then logOnce("ultra", "ultra bar: pawn.UltraCharge reads " .. tostring(v.ul) .. " (bar full at " .. tostring(M.ULTRA_MAX) .. ")")
@@ -869,6 +886,16 @@ local function setMode(name, n)
 	S.layoutDirty = true
 end
 
+-- hide a whole continuous bar (e.g. the jetpack bar while the fossil is not equipped); setMode(name, 0) unhides it later
+local function hideBar(name)
+	if S.pipN[name] == -1 then return end
+	for _, sfx in ipairs({ "_bg", "_fill" }) do
+		local c = S.parts[name .. sfx]
+		if c ~= nil then pcall(function() c:SetHiddenInGame(true, false) end) end
+	end
+	S.pipN[name] = -1
+end
+
 local function drawContinuous(name, b, f, t)
 	setMode(name, 0)
 	local bg = part(name .. "_bg", M.COLOR.bg)
@@ -897,7 +924,9 @@ end
 
 local function draw(t)
 	local v = S.val
-	local n = #M.BARS
+	local flyOn = v.flyOn == true
+	local n = #M.BARS + (flyOn and 1 or 0) -- the jetpack bar is an extra sixth bar only while the fossil is equipped
+	if S.flyShown ~= flyOn then S.flyShown = flyOn S.layoutDirty = true end
 	-- bars stacked across the back of the hand in M.BARS order
 	local b1, b2, b3, b4 = M.barOffset(1, n, t.gap), M.barOffset(2, n, t.gap), M.barOffset(3, n, t.gap), M.barOffset(4, n, t.gap)
 	local b5 = M.barOffset(5, n, t.gap)
@@ -923,6 +952,11 @@ local function draw(t)
 			pcall(function() mid:SetVectorParameterValue("Color", ready and M.COLOR.ultraReady or M.COLOR.ultra) end)
 		end
 	end
+	if flyOn then
+		drawContinuous("fly", M.barOffset(6, n, t.gap), type(v.fly) == "number" and math.max(0, math.min(1, v.fly / math.max(S.flyMax or 1.0, 1.0))) or 0, t)
+	else
+		hideBar("fly")
+	end
 	if S.parts["ultra_fill"] == nil then logOnce("ultrapart", "ultra bar: parts could not be created (offset " .. tostring(b5) .. " cm)") end
 	S.layoutDirty = false
 end
@@ -939,7 +973,7 @@ local function setVis(on)
 					if c ~= nil then pcall(function() c:SetHiddenInGame(true, false) end) end
 				end
 			end
-			if n > 0 then
+			if n > 0 or n == -1 then
 				for _, sfx in ipairs({ "_bg", "_fill" }) do
 					local c = S.parts[name .. sfx]
 					if c ~= nil then pcall(function() c:SetHiddenInGame(true, false) end) end
