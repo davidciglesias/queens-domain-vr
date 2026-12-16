@@ -342,6 +342,24 @@ function M.healField(key)
 	return "Healing" .. fam:sub(1, 1):upper() .. fam:sub(2) .. tier .. "HealAmount"
 end
 
+-- fixed healing order chosen by the user (2026-12-15): Grand Elixer > Large Elixer > Elixer > Royal Dried Herbs >
+-- Freshly Dried Herbs > Dried Herbs. Matched on the in-game item name (tolerant spelling); nil = not one of the six.
+function M.healRank(name)
+	if type(name) ~= "string" then return nil end
+	local n = name:lower()
+	if n:find("elix", 1, true) or n:find("elex", 1, true) then
+		if n:find("grand", 1, true) then return 6 end
+		if n:find("large", 1, true) then return 5 end
+		return 4
+	end
+	if n:find("herb", 1, true) then
+		if n:find("royal", 1, true) then return 3 end
+		if n:find("fresh", 1, true) then return 2 end
+		return 1
+	end
+	return nil
+end
+
 -- step 58: index of the weakest owned healing item: amounts[i] = heal amount (nil = not healing), owned[i] = usable.
 -- Ties keep the earlier entry. Returns nil when none is owned. Step 91: strongest = true picks the strongest instead.
 function M.healPick(amounts, owned, n, strongest)
@@ -526,19 +544,36 @@ local function healAmounts(ro)
 	local bal = nil
 	pcall(function() bal = uevr.api:find_uobject(BALANCE) end)
 	local nh, fb = 0, 0
+	local ranks, names, allRanked = {}, {}, true
+	S.healName = names
 	for i, it in ipairs(ro) do
 		local a = false
 		pcall(function()
-			local f = M.healField(it.DataImportKey:to_string())
+			local key = it.DataImportKey:to_string()
+			local f = M.healField(key)
 			if f ~= nil then
 				local v = nil
 				if bal ~= nil then pcall(function() v = bal[f] end) end
 				if type(v) ~= "number" then v = it.SortOrder or i fb = fb + 1 end
 				a = v
+				local nm = nil
+				pcall(function() nm = it.Name_0:to_string() end)
+				if type(nm) ~= "string" then pcall(function() nm = it.Name_0:ToString() end) end
+				names[i] = type(nm) == "string" and nm or key
+				ranks[i] = M.healRank(nm)
+				if ranks[i] == nil then allRanked = false end
+				log(string.format("heal item %d: key=%s name=%s amount=%s rank=%s", i, tostring(key), tostring(nm), tostring(v), tostring(ranks[i])))
 			end
 		end)
 		S.healAmt[i] = a
 		if a then nh = nh + 1 end
+	end
+	-- the fixed order replaces the balance amounts only when all healing items were recognised by name
+	if nh > 0 and allRanked then
+		for i = 1, #ro do if S.healAmt[i] then S.healAmt[i] = ranks[i] end end
+		log("heal order: fixed list (Grand Elixer first, Dried Herbs last)")
+	elseif nh > 0 then
+		log("heal order: some healing item names were not recognised, using the balance amounts")
 	end
 	log(string.format("heal card: %d healing types of %d (%d without balance amount)", nh, #ro, fb))
 	return S.healAmt
@@ -690,7 +725,14 @@ function M.refresh(forceWalk)
 		S.cycN = cn
 		local hj = ha ~= nil and M.healPick(ha, hOwn, #ro) or nil
 		local hj2 = ha ~= nil and M.healPick(ha, hOwn, #ro, true) or nil -- step 91: strongest healer, right side
-		if hj2 == hj then hj2 = nil end
+		-- weakest == strongest (one healing type owned): the same item stays on both cards, left and right
+		if ha ~= nil and (S.hlogA ~= hj or S.hlogB ~= hj2) then -- log the picks when they change (shows why a card is missing)
+			S.hlogA, S.hlogB = hj, hj2
+			local nm = S.healName or {}
+			local owned = {}
+			for i = 1, #ro do if ha[i] then owned[#owned + 1] = string.format("%s x%d%s", tostring(nm[i] or i), oc[i] or 0, (hOwn[i] and "" or " (none, or not in quick slots)")) end end
+			log(string.format("heal cards: weakest=%s strongest=%s | %s", tostring(hj and nm[hj]), tostring(hj2 and nm[hj2]), table.concat(owned, ", ")))
+		end
 		local arrows = D.configui.getValue("belt_arrows") ~= false
 		if hj2 ~= nil and not arrows then max = max - 1 end
 		-- step 71: arrows mode = belt_slots items centred + the heal card set apart (right, raised); no peek cards
