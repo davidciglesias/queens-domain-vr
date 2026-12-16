@@ -4257,6 +4257,9 @@ end
 -- left-controller aim for the knives). Ranged = the held weapon's item has "Consumes Battery" (12 of 107 weapons:
 -- the guns and energy casters, live 2026-11-16). T20.rrOn drives the aim method, the right crosshair and the throw delay.
 T20.rrT = 0
+-- energy-using MELEE weapons: they consume battery like the guns but are swung, so they keep the gesture (no ranged mode).
+-- Keys are the weapon script class names (seen in the log as [RANGED] ... weapon=). Add a name here to exempt another weapon.
+T20.rrMelee = { EnergyBallHammer_WeaponScript_C = true, EnergySword_WeaponScript_C = true, EnergySpear_WeaponScript_C = true, CyberHammer_WeaponScript_C = true }
 function T20.rrTick(delta)
 	T20.rrT = T20.rrT - (delta or 0)
 	if T20.rrT > 0 then return end
@@ -4267,11 +4270,18 @@ function T20.rrTick(delta)
 		local w = pawn ~= nil and pawn.CurrentInHandWeapon or nil
 		local it = w ~= nil and w.ItemData or nil
 		if it ~= nil then on = it["Consumes Battery"] == true end
+		if w ~= nil then
+			local okN, cn = pcall(function() return w:get_class():get_fname():to_string() end)
+			if okN and cn ~= nil then
+				T20.rrCls = cn
+				if on and T20.rrMelee[cn] then on = false end -- energy melee weapon: not ranged
+			end
+		end
 	end
 	if on then pcall(T20.gunNoCollide) end -- step 127b
 	if on ~= T20.rrOn then
 		T20.rrOn = on
-		uevr.params.functions.log_info("[RANGED] right-hand ranged weapon: " .. tostring(on))
+		uevr.params.functions.log_info("[RANGED] right-hand ranged weapon: " .. tostring(on) .. " weapon=" .. tostring(T20.rrCls))
 		if not on and T20.rrHeldFlag then T20.rrHeldFlag = false pcall(function() uevr.api:get_local_pawn(0).AttackPressed = false end) end
 	end
 end
