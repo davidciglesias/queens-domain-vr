@@ -324,7 +324,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "ranged_fire_buffer", label = "Shooting weapons: a pull during the gun's fire delay fires as soon as it is ready", initialValue = true },
 			{ widgetType = "checkbox", id = "ranged_hold_fire", label = "Shooting weapons: holding the trigger keeps firing like the game (full-auto guns repeat)", initialValue = true },
 			{ widgetType = "checkbox", id = "ranged_use_cursor", label = "Energy weapons always aim with the right hand (the green cursor), main and special attack. Off = right hand only around a shot", initialValue = true },
-			{ widgetType = "slider_float", id = "throw_aim_hold_s", label = "After a throw, the left hand keeps the aim this long (s). Lower = energy shots get the right-hand aim back sooner", initialValue = 0.7, range = {0.2, 1.5} },
+			{ widgetType = "slider_float", id = "throw_aim_hold_s", label = "After a throw, the left hand keeps the aim this long (s). Lower = energy shots get the right-hand aim back sooner", initialValue = 0.9, range = {0.2, 1.5} },
 			{ widgetType = "checkbox", id = "aim_ranged_right", label = "Energy / shooting weapons aim with the right hand (second crosshair; throws still aim with the left)", initialValue = true },
 			{ widgetType = "checkbox", id = "aim_grip_right", label = "Right grip moves (weapon jumps etc.) aim with the right hand", initialValue = true },
 			{ widgetType = "slider_float", id = "throw_aim_pitch", label = "Left-hand throw aim: raise toward the back of the hand (deg; 35 = along the fingers; 0 with sideways 0 = plain controller aim)", initialValue = 35.0, range = {-90, 90} },
@@ -360,7 +360,8 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "seated_play", label = "Seated play (own belt height, camera raised to standing height)", initialValue = false },
 			{ widgetType = "slider_float", id = "belt_drop_seated", label = "Belt height when seated: cm below your eyes", initialValue = 65.376, range = {15.0, 80.0} },
 			-- height slider: raises (plus) or lowers (minus) the whole view, hands included, on top of the UEVR standing setup
-			{ widgetType = "button", id = "rebuild_ui", label = "Rearm all UI (hands, belt, arm HUD, lantern) - use if something vanished" },
+			{ widgetType = "button", id = "rebuild_ui", label = "Rearm UI (belt, arm HUD, lantern) - use if something vanished" },
+			{ widgetType = "button", id = "rebuild_hands", label = "Rebuild hands - use if the hands look wrong" },
 			{ widgetType = "slider_float", id = "height_offset_cm", label = "Player height: cm added to the view (minus = lower)", initialValue = 0.0, range = {-30.0, 30.0} },
 			-- step 109: belt centre forward/back and sideways in the head-yaw frame (libs/qd_belt.lua reads them)
 			{ widgetType = "slider_float", id = "belt_fwd", label = "Belt forward: cm in front of your eyes (minus = further back)", initialValue = -21.453, range = {-25.0, 20.0} },
@@ -638,7 +639,7 @@ pcall(function()
 	local byId, inGroup = {}, {}
 	for _, it in ipairs(layout) do if it.id ~= nil then byId[it.id] = it end end
 	local TOP = {
-		{ "=== Fix UI ===", { "rebuild_ui" } },
+		{ "=== Fix UI ===", { "rebuild_ui", "rebuild_hands" } },
 		{ "=== Shooting ===", { "ranged_use_cursor", "throw_aim_hold_s" } },
 		{ "=== Turning and UI ===", { "turn_mode", "rstick_turn_speed", "snap_angle", "snap_deadzone", "ui_follow_view" } },
 		{ "=== Belt ===", { "belt_drop", "belt_fwd", "belt_side", "belt_body_yaw", "belt_lantern" } },
@@ -4649,16 +4650,21 @@ end
 -- this does the same when both controller indices are valid again after a change. Polls twice a second, no other cost.
 -- rebuild everything that hangs off the controllers and the pawn: hands, belt cards, arm HUD (status, coin, compass), lantern.
 -- Used by the controller watcher below and by the menu button "Rearm all UI".
+-- NOT rebuilt here: the controllers (createController on a live pawn made duplicates: old belt left behind, hands at a wrong
+-- angle). Hands have their own button (T20.rebuildHands). This only resets the pieces that are rebuilt from the live pawn.
 function T20.rebuildUI(why)
-	uevr.params.functions.log_info("[CTRL] rebuilding hands, belt, arm HUD and lantern (" .. tostring(why) .. ")")
-	pcall(controllers.createController, 0)
-	pcall(controllers.createController, 1)
-	pcall(initHands)
+	uevr.params.functions.log_info("[CTRL] rearming belt, arm HUD and lantern (" .. tostring(why) .. ")")
 	if T20.belt ~= nil then pcall(T20.belt.reset) end
 	if T20.armhud ~= nil and T20.armhud.reset ~= nil then pcall(T20.armhud.reset) end
 	if T20.lantern ~= nil and T20.lantern.reset ~= nil then pcall(T20.lantern.reset) end
 end
+-- hands only: re-attach them to the existing controllers (hands.reset + createFromConfig), no new controllers
+function T20.rebuildHands()
+	uevr.params.functions.log_info("[CTRL] rebuilding hands (menu button)")
+	pcall(initHands)
+end
 pcall(function() configui.onUpdate("rebuild_ui", function() T20.rebuildUI("menu button") end) end)
+pcall(function() configui.onUpdate("rebuild_hands", function() T20.rebuildHands() end) end)
 -- this mod's own snap turn. Writing the control yaw directly made later turns snap back to the first angle and blocked movement,
 -- so the instant turn is done like UEVR's own snap turn: by turning UEVR's view rotation offset (T20.snapInstant). If that API is
 -- missing or the offset is not a plain yaw, it falls back to a fast sweep through the game's own stick turn: a full-tilt stick is fed
@@ -4758,7 +4764,7 @@ function T20.controllerWatch()
 	uevr.params.functions.log_info(string.format("[CTRL] controller indices L %s -> %s, R %s -> %s", tostring(C.L), tostring(l), tostring(C.R), tostring(r)))
 	C.L, C.R = l, r
 	if type(l) ~= "number" or type(r) ~= "number" or l < 0 or r < 0 then return end -- one is still gone: wait for both
-	T20.rebuildUI("both controllers back")
+	-- no automatic rebuild: it made things worse. The indices above are logged so a reconnect can be diagnosed; use the Fix UI buttons.
 end
 
 uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
