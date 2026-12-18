@@ -5,15 +5,17 @@ Version 0.2.9.
 
 ## Features
 
-- Motion-based melee: swing the controller to attack, hold to charge, release to strike.
+- Motion-based melee: swing the controller to attack, hold to charge, release to strike. Most weapon specials activate with a right trigger hold + poking motion.
 - Cross-shoulder weapon switching on the right hand, and a left-hand throwable switch.
-- A belt at the waist holding consumables, with the weakest owned healer pinned for quick use.
-- Throwables and finger knives: open the left hand to carry knives.
-- Arm-mounted HUD panels that follow the hand, and IK arms that track the controllers.
-- Melee weapons held by the handle, through the closed fist like a real grip with the edge facing forward (long weapons near the end of the shaft, for full reach; punch blades in line with the knuckles); hold X then press A (keep both held) to re-grip any held weapon your own way (slide your hand along the shaft, twist to turn the weapon in your fist, e.g. a hammer head to the side), saved per weapon; a left-hand buzz near secret walls you can open.
+- A belt at the waist holding consumables, with the weakest/strongest owned healing item pinned below the left/right elbow for quick use.
+- Throwables remain on your wrist so you can see how many you have left.
+- Arm-mounted HUD panels that follow the hand, including status effects' duration, and IK arms that track the controllers.
+- Melee weapons held by the handle, through the closed fist like a real grip with the edge facing forward (long weapons near the end of the shaft, for full reach; punch blades in line with the knuckles); hold X then press A (keep both held) to re-grip any held weapon your own way (slide your hand along the shaft, twist to turn the weapon in your fist, e.g. a hammer head to the side), saved per weapon
+- A left-hand buzz near secret walls you can open.
 - Levers pulled by hand: grab the handle and pull it over (floor levers flip side to side; push it back where the game allows).
-- The lantern hangs on your left hip while equipped, swinging as you move; take it in the left hand to carry its light.
+- The lantern hangs on your left hip while equipped, swinging as you move; take it in the left hand to carry its light if you want more immersion, at the cost of no throwables in the meantime.
 - Left-hand aim, a higher-contrast crosshair, and an optional black background behind menus.
+- Right-hand ranged weapons also get a crosshair. Double-hand pew pew !
 - A grouped options panel for toggling the above.
 
 ## Requirements
@@ -72,11 +74,6 @@ These are for development and are not needed to play.
   Its scripts honour the same `QD_STEAM` and `QD_STEAMVR` variables.
 - **Screenshots** (`tools/screenshot.ps1`): captures the game window as a downscaled JPEG.
 - **Release build** (`python tools/build_release.py`): writes `dist/QueensDomain-Win64-Shipping.zip` with the developer bridge stripped.
-
-## Known limitations
-
-- Aim assist uses visibility traces only. The object-type trace fails on the UEVR build tested, so it is switched off for the session.
-- Tested on a fake headset with the title, file select and in-world views, plus the inventory and ranged fire. Full melee and belt testing is still on the test sheet.
 
 ## Legal
 
