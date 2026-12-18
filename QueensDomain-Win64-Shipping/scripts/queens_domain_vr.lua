@@ -399,6 +399,7 @@ local configDefinition = {
 			{ widgetType = "checkbox", id = "secret_wall_buzz", label = "Left hand vibrates near a secret wall you can open from where you stand", initialValue = true }, -- step 143; r0.2.1 default on
 			{ widgetType = "checkbox", id = "lever_pull", label = "Pull levers by hand: grab the handle with the grab button and pull it over", initialValue = true }, -- step 157 (libs/qd_lever.lua)
 			{ widgetType = "checkbox", id = "lever_no_push", label = "Levers do not push you back: walk right up to them (their solid parts stop blocking the body)", initialValue = true }, -- step 161
+			{ widgetType = "slider_float", id = "lever_arc_cm", label = "Lever effort: hand travel needed for a long lever (cm). Lower = hard levers move easier, 200 = old feel", initialValue = 50.0, range = {25.0, 200.0} },
 			{ widgetType = "slider_float", id = "lever_reach_cm", label = "Lever reach: how far from a lever you can still grab it (cm)", initialValue = 70.0, range = {40.0, 120.0} },
 			{ widgetType = "checkbox", id = "lever_right_hand2", label = "X on levers, switches, chests and characters: aim with the right hand", initialValue = false }, -- step 124; s131: renamed, default off (headset 2026-11-22: right-hand X fired effects twice; left hand only)
 			{ widgetType = "slider_float", id = "item_view_cm", label = "Distance from the eyes (cm)", initialValue = 50.0, range = {10.0, 120.0} }, -- step 137
@@ -649,7 +650,7 @@ pcall(function()
 		{ "=== Healing items ===", { "heal_spot", "#Elbow heals (left and right)", "heal_er_fwd", "heal_er_out", "heal_er_up" } },
 		{ "=== Items shown in front of you ===", { "item_view_cm" } },
 		{ "=== Weapon grip ===", { "grip_adjust", "grip_adjust_reset" } }, -- r0.2.0: were under Developer (no group)
-		{ "=== Levers ===", { "lever_pull", "lever_no_push", "lever_reach_cm" } }, -- step 157/161
+		{ "=== Levers ===", { "lever_pull", "lever_no_push", "lever_reach_cm", "lever_arc_cm" } }, -- step 157/161
 		{ "=== Secret walls ===", { "secret_wall_buzz" } }, -- r0.2.0 (user: was hidden under Advanced)
 		{ "=== Arm HUDs ===", { "#Left arm HUD (health etc., lower arm by the glove)", "arm_hud_lf_x", "arm_hud_lf_y", "arm_hud_lf_z", "arm_hud_lf_pitch", "arm_hud_lf_yaw", "arm_hud_lf_roll",
 			"#Right charge strip (lower arm by the glove)", "arm_hud_rf_x", "arm_hud_rf_y", "arm_hud_rf_z", "arm_hud_rf_pitch", "arm_hud_rf_yaw", "arm_hud_rf_roll" } },
@@ -1303,12 +1304,27 @@ function isMainMenu()
 	return pawn == nil or string.find(pawn:get_full_name(),"TitleScreen")
 end
 
+-- cutscene = a cutscene manager is active, the intro plays, or a level sequence is playing (the ending). The property used to be
+-- spelled "CurrentCustsceneManager" (typo), which never exists, so only the intro was ever detected.
+T20.cutWhy = nil
 function isInCutScene()
 	local pawn = api:get_local_pawn(0)
-	if pawn ~= nil then	
-		return pawn.CurrentCustsceneManager ~= nil or pawn.InIntroCutscene == true
+	if pawn == nil then return false end
+	local why = nil
+	if pawn.CurrentCutsceneManager ~= nil then why = "manager"
+	elseif pawn.InIntroCutscene == true then why = "intro"
+	else
+		local sp = pawn.CutsceneSequencePlayer
+		if sp ~= nil then
+			local okP, playing = pcall(function() return sp:IsPlaying() end)
+			if okP and playing == true then why = "sequence" end
+		end
 	end
-	return false
+	if why ~= T20.cutWhy then
+		T20.cutWhy = why
+		uevr.params.functions.log_info("[CUT] cutscene " .. (why and ("on (" .. why .. ")") or "off"))
+	end
+	return why ~= nil
 end
 
 function isInSaveMenu()
@@ -4457,6 +4473,7 @@ function T20.rrXInput(state)
 	local lb = (g.wButtons & mask) ~= 0
 	if lb and not T20.rrLbPrev then
 		T20.rrThrowT = now + (configui.getValue("throw_aim_hold_s") or T20.RR_THROW_S)
+		T20.rrFlyStart, T20.rrFlyMax, T20.rrGroundT = now, now + 3.0, nil -- weapon jump: the flight is steered by the aim, so the left hand keeps it while the player is airborne (max 3 s)
 		T20.rrLbUntil = now + T20.RR_LB_DELAY
 		if T20.la.on ~= true then pcall(function() QD_setMod("VR_AimMethod", "3") end) end -- step 138: the left aim already on keeps its view offset
 	end
@@ -4483,10 +4500,32 @@ function applyNormalModeSettings(delta)
 	-- step 54: right-hand ranged weapon -> right controller aims (2), except just after a left grip (throw window);
 	-- step 138: only around a shot (T20.rrFireXInput), else the left hand aims (pickups, levers)
 	local rrAim = T20.rrOn == true and os.clock() < T20.rf.untilT and os.clock() >= (T20.rrThrowT or 0)
-	-- energy weapons always aim with the right hand (the green cursor); the left hand aims only for 1 s after X (grab / interact)
-	-- and in the throw window, as before
+	-- energy weapons always aim with the right hand (the green cursor); the left hand aims only for 1 s after X (grab / interact),
+	-- in the throw window, and while a weapon jump (left grip) is still in the air: the flight is steered by the aim, so switching
+	-- to the right hand mid-flight turned the sword
+	local flying = false
+	local nowF = os.clock()
+	if nowF < (T20.rrFlyMax or 0) then
+		if nowF < (T20.rrFlyStart or 0) + 0.4 then
+			flying = true -- take-off: the player is not airborne yet
+		else
+			local pw = api:get_local_pawn(0)
+			pcall(function() flying = pw.FlyingSwordChargeLogic:IsPlayerFalling() == true end)
+			if flying then
+				T20.rrGroundT = nil
+			else
+				-- on the ground for 0.25 s running = landed (a chained jump may touch down for an instant between two jumps)
+				T20.rrGroundT = T20.rrGroundT or nowF
+				if nowF - T20.rrGroundT < 0.25 then
+					flying = true
+				else
+					T20.rrFlyMax, T20.rrGroundT = 0, nil -- landed: the right hand takes the aim back
+				end
+			end
+		end
+	end
 	if configui.getValue("ranged_use_cursor") ~= false and T20.rrOn == true and os.clock() >= (T20.rrXUntil or 0)
-		and os.clock() >= (T20.rrThrowT or 0) then rrAim = true end
+		and os.clock() >= (T20.rrThrowT or 0) and not flying then rrAim = true end
 	if os.clock() < (T20.rgAimT or 0) then rrAim = true end -- step 57: right grip move window
 	T20.la.was, T20.la.on = T20.la.on, false -- step 79c: set again by T20.laTick while it drives the left aim
 	if nativeDodgeAimLeft > 0 then
@@ -5602,9 +5641,12 @@ pcall(function()
 		if type(v) ~= "number" or v < 10 then return end
 		T20.lever.REACH_CM = v
 		T20.lever.FLOOR_XY_CM = 30.0 * v / 40.0
+		local arc = configui.getValue("lever_arc_cm")
+		if type(arc) == "number" and arc > 0 then T20.lever.ARC_CM = arc end
 	end
 	pcall(leverReachApply)
-	pcall(function() configui.onUpdate("lever_reach_cm", function() pcall(leverReachApply) end) end)
+	pcall(function() configui.onUpdate("lever_reach_cm", function() pcall(leverReachApply) end)
+	pcall(function() configui.onUpdate("lever_arc_cm", function() pcall(leverReachApply) end) end) end)
 end)
 -- step 158: the lantern accessory on the belt's left hip (libs/qd_lantern.lua; option belt_lantern)
 pcall(function()
