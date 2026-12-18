@@ -4,7 +4,10 @@
 local M = {}
 
 M.MAX_SLOTS = 5
-M.MAX_CARDS = 7 -- step 67/91: weak heal + 3 items + 2 peek cards + strong heal
+-- weak heal + up to MAX_SLOTS items + 2 peek cards + strong heal. It was 7, but belt_slots goes up to 5: with 5 items the strong heal
+-- is card 9, outside every loop that stops at MAX_CARDS (hold, can't-use X, hide): grabbed and used, but the model never followed the
+-- hand, the chain stayed and no X showed.
+M.MAX_CARDS = M.MAX_SLOTS + 4
 M.STEP_DEG = 33.0      -- angle between neighbouring cards around the body (step 30: 26 let the frames overlap)
 M.RADIUS = 24.0        -- cm from the body axis
 M.FORWARD = 4.0        -- cm: body axis sits slightly in front of the head position
@@ -344,6 +347,13 @@ end
 
 -- fixed healing order chosen by the user (2026-12-15): Grand Elixer > Large Elixer > Elixer > Royal Dried Herbs >
 -- Freshly Dried Herbs > Dried Herbs. Matched on the in-game item name (tolerant spelling); nil = not one of the six.
+-- item keys seen in the log (2026-12-17): herb = Dried Herbs, herb_2 = Freshly Dried Herbs, herb_3 = Royal Dried Herbs,
+-- potion = Elixer, potion_2 = Large Elixer, potion_3 = Grand Elixer. The in-game names cannot be read (Name_0 comes back nil),
+-- so the keys decide; the name match below is only a fallback.
+M.HEAL_RANK_BY_KEY = {
+	item_heal_potion_3 = 6, item_heal_potion_2 = 5, item_heal_potion = 4,
+	item_heal_herb_3 = 3, item_heal_herb_2 = 2, item_heal_herb = 1,
+}
 function M.healRank(name)
 	if type(name) ~= "string" then return nil end
 	local n = name:lower()
@@ -560,7 +570,7 @@ local function healAmounts(ro)
 				pcall(function() nm = it.Name_0:to_string() end)
 				if type(nm) ~= "string" then pcall(function() nm = it.Name_0:ToString() end) end
 				names[i] = type(nm) == "string" and nm or key
-				ranks[i] = M.healRank(nm)
+				ranks[i] = M.HEAL_RANK_BY_KEY[tostring(key)] or M.healRank(nm)
 				if ranks[i] == nil then allRanked = false end
 				log(string.format("heal item %d: key=%s name=%s amount=%s rank=%s", i, tostring(key), tostring(nm), tostring(v), tostring(ranks[i])))
 			end
@@ -571,7 +581,7 @@ local function healAmounts(ro)
 	-- the fixed order replaces the balance amounts only when all healing items were recognised by name
 	if nh > 0 and allRanked then
 		for i = 1, #ro do if S.healAmt[i] then S.healAmt[i] = ranks[i] end end
-		log("heal order: fixed list (Grand Elixer first, Dried Herbs last)")
+		log("heal order: fixed list (Grand Elixer > Large Elixer > Elixer > Royal Dried Herbs > Freshly Dried Herbs > Dried Herbs)")
 	elseif nh > 0 then
 		log("heal order: some healing item names were not recognised, using the balance amounts")
 	end
@@ -1046,7 +1056,10 @@ local function itemModel(item)
 		end
 	end)
 	S.meshes[key] = m
-	log(string.format("model for item %s: %s", tostring(key), m and string.format("half=%.1f", m.half) or ("none (icon): " .. why)))
+	local nm = nil
+	pcall(function() nm = item.Name_0:to_string() end)
+	if type(nm) ~= "string" then pcall(function() nm = item.Name_0:ToString() end) end
+	log(string.format("model for item %s (%s): %s", tostring(key), tostring(nm), m and string.format("half=%.1f", m.half) or ("none (icon): " .. why)))
 	return m or nil
 end
 
@@ -1720,7 +1733,33 @@ function M.tick(dt)
 	for i = 1, M.MAX_CARDS do -- step 31: hold/release transitions
 		local s = S.slots[i]
 		if s ~= nil then
+			if i == held and s.model == nil and s.item ~= nil and not s.peek then pcall(setModel, s) end -- grabbed but no model yet: try once more
+			if i == held and S.grabLogged ~= S.grab then -- one line per grab: why a grabbed model does or does not follow the hand
+				S.grabLogged = S.grab
+				local key = nil
+				pcall(function() key = s.item.DataImportKey:to_string() end)
+				log(string.format("hold check slot %d: item=%s model=%s mesh=%s comp=%s skin=%s", i, tostring(key), tostring(s.model ~= nil),
+					tostring(s.mesh ~= nil and D.uevrUtils.getValid(s.mesh) ~= nil), tostring(s.comp ~= nil), tostring(skinOn)))
+			end
 			local wantHeld = i == held and s.model ~= nil and s.mesh ~= nil
+			-- an item with no 3D model (icon only) used to be grabbed and used at the mouth with nothing moving: its card rides the hand
+			local wantCardHeld = i == held and not wantHeld and s.comp ~= nil
+			if wantCardHeld ~= (s.cardHeld == true) then
+				local okC = pcall(function()
+					if wantCardHeld then
+						local ctrl = D.controllers.getController(S.grab.hand == 1 and 0 or 1)
+						s.comp:K2_AttachToComponent(ctrl, D.uevrUtils.fname_from_string(""), 2, 2, 1, false)
+						S.mloc.X, S.mloc.Y, S.mloc.Z = M.HOLD_FWD_CM, 0.0, M.HOLD_UP_CM
+						S.mrot.Pitch, S.mrot.Yaw, S.mrot.Roll = 0.0, 0.0, 0.0
+						s.comp:K2_SetRelativeLocationAndRotation(S.mloc, S.mrot, false, D.hr, true)
+						s.cardHeld = true
+					else
+						s.comp:K2_DetachFromComponent(1, 1, 1, false)
+						s.cardHeld = false
+					end
+				end)
+				if not okC then s.cardHeld = false end
+			end
 			if wantHeld ~= (s.held == true) then
 				local ok, err = pcall(holdModel, s, wantHeld and D.controllers.getController(S.grab.hand == 1 and 0 or 1) or nil)
 				if not ok then s.held = false log("hold failed: " .. tostring(err)) end
@@ -1740,6 +1779,7 @@ function M.tick(dt)
 					pcall(function() s.comp:SetVisibility(false, false) end)
 					pcall(function() s.mesh:SetVisibility(true, false) end)
 				end
+			elseif s.cardHeld then -- an icon-only card rides the hand (set above), nothing to place
 			elseif skinOn then -- the skin places everything
 			elseif w then
 				pcall(place, s, s.x, s.y, s.z, hp.X, hp.Y, hp.Z, true) -- s103: shared up, hip heal cards read upright
